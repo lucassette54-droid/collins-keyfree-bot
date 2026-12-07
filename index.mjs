@@ -1,4 +1,4 @@
-import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,REST,Routes,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle} from 'discord.js';
+import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,REST,Routes,EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,PermissionFlagsBits} from 'discord.js';
 import pg from 'pg';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -34,6 +34,7 @@ async function ensureButtonPanel(){
   await db.query('BEGIN'); await db.query("SELECT pg_advisory_xact_lock(hashtextextended('collins_key_panel_v1',0))");
   const channel=await client.channels.fetch(BUTTON_CHANNEL_ID);
   if(!channel?.isTextBased() || !channel.messages)throw Error('Canal do botão indisponível');
+  if(!channel.permissionsFor(client.user)?.has(PermissionFlagsBits.ReadMessageHistory))throw Error('Bot precisa da permissão Ver histórico de mensagens no canal do botão');
   let before, panel;
   for(;;){const messages=await channel.messages.fetch({limit:100,...(before?{before}:{})}); if(!messages.size)break; panel=messages.find(m=>m.author.id===client.user.id && m.components.some(row=>row.components.some(component=>component.customId===BUTTON_ID))); if(panel)break; before=messages.last().id;}
   const payload={content:'**Gerar key Collins**\nEnvie seu print no canal <#'+CHANNEL_ID+'> usando /key. Após aprovação, clique no botão para resgatar sua key. Cada key dura 1 hora; a próxima fica disponível 2 horas após o vencimento.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(BUTTON_ID).setLabel('Gerar key').setStyle(ButtonStyle.Primary))]};
