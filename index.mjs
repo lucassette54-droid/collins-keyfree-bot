@@ -86,5 +86,8 @@ client.on('interactionCreate',async i=>{
 });
 http.createServer((req,res)=>{res.writeHead(req.url==='/health'?200:404,{'content-type':'application/json'});res.end(JSON.stringify({ok:req.url==='/health'}));}).listen(Number(process.env.PORT||3000),'0.0.0.0');
 const check=await pool.query("SELECT to_regclass('keyfree_private.stock') AS stock");if(!check.rows[0]?.stock)throw Error('Esquema do bot ainda nao instalado.');await client.login(DISCORD_TOKEN);const rest=new REST({version:'10'}).setToken(DISCORD_TOKEN);for(const command of commands)await rest.post(Routes.applicationCommands(client.user.id),{body:command});
-process.on('SIGTERM',async()=>{client.destroy();await pool.end();process.exit(0)});
+const keepAlive = async () => { try { const response = await fetch('https://collins-keyfree-bot.onrender.com/health', { signal: AbortSignal.timeout(15000) }); console.log('Verificação periódica:', response.status); } catch (error) { console.error('Verificação periódica falhou:', error.message); } };
+const keepAliveTimer = setInterval(keepAlive, 10 * 60 * 1000);
+keepAlive();
+process.on('SIGTERM',async()=>{clearInterval(keepAliveTimer);client.destroy();await pool.end();process.exit(0)});
 
