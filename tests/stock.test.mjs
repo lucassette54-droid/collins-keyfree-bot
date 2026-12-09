@@ -35,6 +35,7 @@ test('estoque importa três categorias, rejeitando revogadas e repetidas',async(
       if(sql.startsWith('INSERT INTO keyfree_private.stock')){
         inserted.push(params[0]);return {rowCount:params[0]===9?0:1};
       }
+      if(sql.startsWith('UPDATE collins_private.licenses'))return {rowCount:1,rows:[{id:params[0]}]};
       return {rowCount:0,rows:[]};
     },release(){}
   };
@@ -55,7 +56,7 @@ test('claim não reutiliza key ativa de outra categoria',async()=>{
   const db={
     async query(sql){
       if(sql.includes('FROM keyfree_private.claims c JOIN keyfree_private.stock')){
-        return {rowCount:1,rows:[{bucket:'external_fivem',usable:true,expires_at:'2099-01-01T00:00:00Z'}]};
+        return {rowCount:1,rows:[{bucket:'external_fivem',usable:true,activated_expires_at:'2099-01-01T00:00:00Z'}]};
       }
       count++;return {rowCount:0,rows:[]};
     },release(){}
@@ -102,7 +103,7 @@ test('repetidas e inválidas não se misturam ao estoque',()=>{
 });
 
 
-test('nova key dura 1h e a próxima pode ser emitida 2h após a geração',async()=>{
+test('key emitida só começa 1h quando ativada, mantendo cooldown de 2h',async()=>{
   const statements=[];
   const db={
     async query(sql,params=[]){
@@ -121,7 +122,10 @@ test('nova key dura 1h e a próxima pode ser emitida 2h após a geração',async
   assert.equal(result.bucket,'external_fivem');
   assert.ok(statements.find(sql=>sql.includes("GREATEST(c.next_at,c.issued_at + interval '2 hours')")));
   const insert=statements.find(sql=>sql.includes('INSERT INTO keyfree_private.claims'));
-  assert.ok(insert.includes("now()+interval '1 hour'"));
+  assert.ok(insert.includes("'infinity'::timestamptz"));
+  assert.ok(!insert.includes("now()+interval '1 hour'"));
+  assert.ok(statements.some(sql=>sql.includes("SET expires_at=NULL,duration_interval=interval '1 hour'")));
+  assert.equal(result.expiresAt,null);
   assert.ok(insert.includes("now()+interval '2 hours'"));
   assert.ok(!insert.includes("now()+interval '3 hours'"));
 });
@@ -166,12 +170,12 @@ test('reimportar key vencida devolve ao estoque mesmo se usuário está no coold
   assert.equal(queries.at(-1).sql,'COMMIT');
   const update=queries.find(x=>x.sql.startsWith('UPDATE keyfree_private.stock s'));
   assert.match(update.sql,/issued_to=NULL,issued_at=NULL/);
-  assert.match(update.sql,/c.expires_at>now\(\)/);
+  assert.match(update.sql,/l2.expires_at>now\(\)/);
   assert.doesNotMatch(update.sql,/c.next_at/);
   const lookup=queries.find(x=>x.sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'));
-  assert.match(lookup.sql,/c.expires_at>now\(\)/);
+  assert.match(lookup.sql,/l.expires_at>now\(\)/);
   assert.doesNotMatch(lookup.sql,/c.next_at/);
-  assert.equal(queries.some(x=>x.sql.startsWith('UPDATE keyfree_private.claims')),false);
+  assert.equal(queries.some(x=>x.sql.includes('SET next_at=')),false);
   assert.match(update.sql,/NOT EXISTS\(SELECT 1 FROM collins_private.accounts/);
   assert.match(update.sql,/expires_at<=now\(\)/);
   assert.deepEqual(update.params,[42,'secret:'+k]);
@@ -247,9 +251,52 @@ test('reposição de key vencida não reinicia o cooldown do usuário original',
   const q=statements.map(s=>s.sql).join('\n');
   assert.doesNotMatch(q,/UPDATE keyfree_private\.claims/);
   assert.doesNotMatch(q,/c\.next_at>now\(\)/);
-  assert.match(q,/c\.expires_at>now\(\)/);
+  assert.match(q,/l\.expires_at>now\(\)/);
   assert.equal(userNextAt,'2026-12-09T10:57:00Z');
   // Claim cooldown enforcement remains independent of reimport.
   assert.match((await (await import('node:fs/promises')).readFile(new URL('../core.mjs',import.meta.url),'utf8')),
     /GREATEST\(c.next_at,c.issued_at \+ interval '2 hours'\)/);
+});
+
+
+test('key ainda não ativada continua reservada mesmo depois de 2 horas',async()=>{
+  const statements=[];
+  const db={async query(sql){
+    statements.push(sql);
+    if(sql.includes('FROM keyfree_private.claims c JOIN keyfree_private.stock s'))
+      return {rowCount:1,rows:[{bucket:'external_fivem',usable:true,
+        activated_expires_at:null,next_at:'2000-01-01T00:00:00Z'}]};
+    return {rowCount:0,rows:[]};
+  },release(){}};
+  const result=await claim({connect:async()=>db},'123456789012345678',{open:()=>{throw Error('Não deve retirar key de novo')}},'external_fivem');
+  assert.equal(result.kind,'pending_activation');
+  assert.equal(statements.at(-1),'COMMIT');
+  assert.ok(!statements.some(q=>q.includes('SELECT s.license_id,s.cipher FROM keyfree_private.stock')));
+});
+
+test('key ativada usa data real da licença e não o timestamp da entrega',async()=>{
+  const activation='2099-05-15T12:30:00Z',queries=[];
+  const db={async query(sql){
+    queries.push(sql);
+    if(sql.includes('FROM keyfree_private.claims c JOIN keyfree_private.stock s'))
+      return {rowCount:1,rows:[{bucket:'external_fivem',usable:true,
+        activated_expires_at:activation,next_at:'2000-01-01T00:00:00Z'}]};
+    return {rowCount:0,rows:[]};
+  },release(){}};
+  const r=await claim({connect:async()=>db},'123456789012345678',{open:()=>key(3)},'external_fivem');
+  assert.equal(r.kind,'existing');
+  assert.equal(r.expiresAt,activation);
+  assert.ok(queries.some(q=>q.includes('l.expires_at AS activated_expires_at')));
+  assert.equal(queries.at(-1),'COMMIT');
+});
+test('gatilho de banco define a hora na ativação e sincroniza o prazo da DM',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const sql=await readFile(new URL('../migrations/20261209_expiry_only_after_activation.sql',import.meta.url),'utf8');
+  assert.ok(sql.includes('CREATE TRIGGER defer_keyfree_activation_clock'));
+  assert.ok(sql.includes('CREATE TRIGGER sync_activated_claim_expiry'));
+  assert.ok(sql.includes('AND NOT EXISTS(SELECT 1 FROM collins_private.accounts'));
+  assert.ok(sql.includes('SET expires_at=NEW.expires_at, key_dm_delete_after=NEW.expires_at'));
+  assert.ok(sql.includes("expires_at='infinity'::timestamptz"));
+  assert.ok(sql.includes("duration_interval=interval '1 hour'"));
+  assert.ok(!sql.includes("SET next_at="));
 });
