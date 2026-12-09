@@ -196,19 +196,41 @@ function proofEmbed(id,evidence){
       '**O cargo só é entregue após a aprovação da equipe**, pelo comando /revisar.'
     ].join('\n'));
 }
+async function getRecentPendingRequest(userId){
+  const q=await pool.query(
+    "SELECT id FROM keyfree_private.requests WHERE discord_user=$1 AND bucket='external_fivem' AND status='pending' AND created_at>now()-interval '1 minute' LIMIT 1",
+    [userId]
+  );
+  return q.rows[0]?.id||null;
+}
 async function createProofRequest(userId,attachment){
   const mimeType=(attachment?.contentType||'').split(';')[0].toLowerCase();
   const proof=await attachmentBytes(attachment,5*1024*1024,['image/png','image/jpeg','image/webp']);
   const hash=crypto.createHash('sha256').update(proof).digest('hex');
-  const created=await pool.query(
-    "INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket) VALUES($1,$2,$3,'external_fivem') ON CONFLICT DO NOTHING RETURNING id",
-    [userId,attachment.url,hash]);
-  if(!created.rowCount)return null;
+  let created;
+  try{
+    // One pending request per user: a subsequent image updates it instead of
+    // disappearing under the partial unique index keyfree_one_pending.
+    created=await pool.query(
+      `INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket)
+       VALUES($1,$2,$3,'external_fivem')
+       ON CONFLICT (discord_user) WHERE status='pending'
+       DO UPDATE SET image_url=excluded.image_url,proof_hash=excluded.proof_hash,
+         created_at=now(),visual_check='unavailable',visual_checked_at=NULL,
+         visual_evidence='{}'::jsonb
+       RETURNING id`,
+      [userId,attachment.url,hash]
+    );
+  }catch(e){
+    if(e.code==='23505')return {duplicate:true}; // image used in a different request
+    throw e;
+  }
   const id=created.rows[0].id;
   const evidence=await analyzeSubscriptionEvidence({bytes:proof,mimeType});
+  // A newer image may replace this proof while the OCR is still running.
   await pool.query(
-    'UPDATE keyfree_private.requests SET visual_check=$1,visual_checked_at=now(),visual_evidence=$2::jsonb WHERE id=$3',
-    [evidence.status,JSON.stringify(evidence),id]
+    "UPDATE keyfree_private.requests SET visual_check=$1,visual_checked_at=now(),visual_evidence=$2::jsonb WHERE id=$3 AND proof_hash=$4 AND status='pending'",
+    [evidence.status,JSON.stringify(evidence),id,hash]
   ).catch(e=>console.warn('Falha ao salvar checker visual:',e.code||e.message));
   return {id,evidence};
 }
@@ -217,11 +239,12 @@ async function submitProof(i){
   const {guild}=await accessContext();
   if(i.guildId!==guild.id)return i.editReply('Use /liberar no servidor Collins Store.');
   if(i.channel?.name!=='liberar-acesso')return i.editReply('Envie seu print com /liberar em #liberar-acesso.');
-  if(await authorized(i.user.id))return i.editReply('Seu acesso já está liberado. Consulte #download e #gerar-key-free-external.');
-  const recent=await pool.query("SELECT 1 FROM keyfree_private.requests WHERE discord_user=$1 AND created_at>now()-interval '1 minute' LIMIT 1",[i.user.id]);
-  if(recent.rowCount)return i.editReply('Aguarde um minuto antes de reenviar o comprovante.');
+  if(await hasApprovedProof(pool,i.user.id,BUCKET))
+    return i.editReply('✅ Seu comprovante já foi aprovado. Use /meu-acesso para conferir o cargo e os canais.');
+  const recent=await getRecentPendingRequest(i.user.id);
+  if(recent)return i.editReply('⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto antes de substituir o print; somente a equipe pode aprovar.');
   const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
-  if(!proof)return i.editReply('Esse print já foi utilizado ou existe um pedido aguardando análise.');
+  if(proof.duplicate)return i.editReply('⚠️ Esta imagem já foi usada em outro pedido. Envie um print novo.');
   return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence)]});
 }
 
@@ -237,17 +260,28 @@ client.once('ready',()=>{
 if(watchImages){
   client.on('messageCreate',async message=>{
     if(message.author.bot||!message.guild||message.channel?.name!=='liberar-acesso')return;
+    if(!message.attachments.size)return;
+    const reply=payload=>message.reply({...payload,allowedMentions:{repliedUser:false}});
     try{
       const {guild}=await accessContext();
-      if(message.guild.id!==guild.id||!message.attachments.size)return;
-      if(await authorized(message.author.id))return;
-      const recent=await pool.query("SELECT 1 FROM keyfree_private.requests WHERE discord_user=$1 AND created_at>now()-interval '1 minute' LIMIT 1",[message.author.id]);
-      if(recent.rowCount)return;
-      const image=[...message.attachments.values()].find(a=>['image/png','image/jpeg','image/webp'].includes((a.contentType||'').split(';')[0].toLowerCase())&&a.size<=5*1024*1024);
-      if(!image)return;
+      if(message.guild.id!==guild.id)return;
+      if(await hasApprovedProof(pool,message.author.id,BUCKET))
+        return reply({content:'✅ Sua verificação já foi aprovada. Use /meu-acesso para conferir seu acesso.'});
+      const image=[...message.attachments.values()].find(a=>
+        ['image/png','image/jpeg','image/webp'].includes((a.contentType||'').split(';')[0].toLowerCase())&&
+        a.size<=5*1024*1024
+      );
+      if(!image)return reply({content:'⚠️ Envie um print PNG, JPEG ou WebP de até 5 MB.'});
+      const recent=await getRecentPendingRequest(message.author.id);
+      if(recent)return reply({content:'⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto para substituir o print. A aprovação depende da equipe.'});
       const created=await createProofRequest(message.author.id,image);
-      if(created)await message.reply({embeds:[proofEmbed(created.id,created.evidence)],allowedMentions:{repliedUser:false}});
-    }catch(e){console.warn('Falha no checker de print:',e.code||e.message);}
+      if(created.duplicate)return reply({content:'⚠️ Esse print já foi usado em outro pedido. Envie uma imagem nova.'});
+      return reply({embeds:[proofEmbed(created.id,created.evidence)]});
+    }catch(e){
+      console.warn('Falha no checker de print:',e.code||e.message);
+      await reply({content:'⚠️ Não consegui processar a foto agora. Use /liberar com a imagem ou avise a equipe.'})
+        .catch(err=>console.warn('Sem permissão para responder em #liberar-acesso:',err.code||err.message));
+    }
   });
 }
 client.on('interactionCreate',async i=>{
