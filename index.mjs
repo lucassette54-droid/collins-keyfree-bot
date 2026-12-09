@@ -198,13 +198,6 @@ function proofEmbed(id,evidence,review){
       reviewReply(id,review)||'A análise será concluída automaticamente.'
     ].join('\n'));
 }
-async function getRecentPendingRequest(userId){
-  const q=await pool.query(
-    "SELECT id FROM keyfree_private.requests WHERE discord_user=$1 AND bucket='external_fivem' AND status='pending' AND created_at>now()-interval '1 minute' LIMIT 1",
-    [userId]
-  );
-  return q.rows[0]?.id||null;
-}
 async function analyzeWithDeadline(bytes,mimeType){
   let timer;
   try{
@@ -352,8 +345,6 @@ async function submitProof(i){
   if(i.channel?.name!=='liberar-acesso')return i.editReply('Envie seu print com /liberar em #liberar-acesso.');
   if(await hasApprovedProof(pool,i.user.id,BUCKET))
     return i.editReply('✅ Seu comprovante já foi aprovado. Use /meu-acesso para conferir o cargo e os canais.');
-  const recent=await getRecentPendingRequest(i.user.id);
-  if(recent)return i.editReply('⏳ Seu pedido #'+recent+' já está pendente. O bot está analisando automaticamente. Aguarde um minuto para substituir a imagem; não precisa usar /revisar.');
   const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
   return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence,proof.review)]});
 }
@@ -387,8 +378,6 @@ if(watchImages){
         a.size<=5*1024*1024
       );
       if(!image)return reply({content:'⚠️ Envie um print PNG, JPEG ou WebP de até 5 MB.'});
-      const recent=await getRecentPendingRequest(message.author.id);
-      if(recent)return reply({content:'⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto para substituir o print. O bot concluirá a análise automaticamente.'});
       const created=await createProofRequest(message.author.id,image);
       return reply({embeds:[proofEmbed(created.id,created.evidence,created.review)]});
     }catch(e){
