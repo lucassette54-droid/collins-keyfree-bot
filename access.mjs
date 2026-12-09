@@ -9,3 +9,13 @@ export function hasRequiredDiscordAccess({member,roleId,generationChannel,downlo
   }catch{return false;}
 }
 export const ACCESS_DENIED_MESSAGE='⛔ ACESSO NEGADO. Para gerar ou resgatar uma key, você precisa do cargo de acesso e permissão para visualizar os canais #download e #gerar-key-free-external.';
+
+export async function hasApprovedProof(pool,userId,bucket='external_fivem'){
+  if(!/^[0-9]{15,21}$/.test(String(userId)))return false;
+  const result=await pool.query(
+    "SELECT 1 FROM keyfree_private.requests WHERE discord_user=$1 AND bucket=$2 AND status='approved' AND resolved_at IS NOT NULL LIMIT 1",
+    [userId,bucket]
+  );
+  return result.rowCount>0;
+}
+export const VERIFICATION_REQUIRED_MESSAGE='⛔ ACESSO NEGADO: seu print ainda não foi aprovado pela equipe. Envie o comprovante em #liberar-acesso e aguarde a aprovação. Ter um cargo não substitui a verificação.';

@@ -54,3 +54,22 @@ Cada key dura uma hora. Outra pode ser gerada duas horas depois da emissão ante
 Node.js >=22, instalar com **npm ci --ignore-scripts** e executar **npm start**. O GitHub Actions valida sintaxe e testes unitários com **npm test**. Implantação em Render exige conectar o repositório correto e configurar as variáveis acima.
 
 O repositório atualizado e os backups no Google Drive não implantam automaticamente a nova versão no Discord. No momento de uma publicação, confira os logs e teste um print real com a conta de um moderador.
+
+
+## Correção de segurança: key somente após comprovante aprovado
+
+A partir de 09/12/2026, **o cargo Discord e as permissões dos canais não bastam**. O bot deve confirmar também que existe um pedido na tabela privada `keyfree_private.requests` com:
+- o ID Discord do solicitante;
+- `bucket='external_fivem'`;
+- `status='approved'`;
+- `resolved_at` preenchido após revisão da equipe.
+
+Sem os quatro requisitos, o botão de geração, `/key` e `/resgatar` retornam **ACESSO NEGADO** sem entregar chaves. O proprietário também não tem exceção; o cargo não é mais atribuído automaticamente ao iniciar o bot. `/corrigir-meu-acesso` só pode restaurar o cargo se o pedido já estiver aprovado.
+
+Uma proteção adicional em PostgreSQL impede que processos antigos emitam novas keys para usuários sem aprovação: há gatilhos em `keyfree_private.stock` e `keyfree_private.claims`. Instalações existentes precisam executar `migrations/20261209_verified_claim_and_resend_limit.sql` (migração já aplicada no Supabase conectado).
+
+**Cliques repetidos não enviam novamente a key ativa.** Se o usuário já recebeu uma key, o botão informa que ela continua válida. Para recuperar uma DM perdida, há `/resgatar`, limitado a **1 reenvio por minuto** no banco. A emissão de novas keys continua com validade de **1 hora** e intervalo de **2 horas** a partir da geração anterior.
+
+Um pedido só muda para aprovado quando a equipe executa `/revisar`. A leitura do print por OCR, mesmo exibindo verde, não representa aprovação real da inscrição. Não aceite o cargo como única prova.
+
+O banco foi protegido antes do deploy do bot. Se o Render ainda estiver rodando código antigo, ele poderá exibir uma mensagem de erro genérica diante de tentativas bloqueadas, mas o banco não permitirá a nova emissão sem aprovação.

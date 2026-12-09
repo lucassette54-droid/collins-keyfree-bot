@@ -132,3 +132,16 @@ export async function recover(pool,user,cipher){
   if(!r.rowCount||!isCategory(r.rows[0].bucket))return null;
   return {kind:'existing',key:cipher.open(r.rows[0].cipher),bucket:r.rows[0].bucket,expiresAt:r.rows[0].expires_at};
 }
+
+/**
+ * Atomically permit at most one explicit /resgatar DM per minute for each
+ * still-active claim. A click on the Generate button cannot trigger this resend.
+ */
+export async function reserveResend(pool,userId){
+  if(!/^[0-9]{15,21}$/.test(String(userId)))return false;
+  const result=await pool.query(
+    "UPDATE keyfree_private.claims SET last_resent_at=now() WHERE discord_user=$1 AND expires_at>now() AND (last_resent_at IS NULL OR last_resent_at<=now()-interval '1 minute') RETURNING discord_user",
+    [userId]
+  );
+  return result.rowCount>0;
+}

@@ -2,8 +2,8 @@ import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,REST,Routes,Ac
 import pg from 'pg';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts} from './core.mjs';
-import {hasRequiredDiscordAccess,ACCESS_DENIED_MESSAGE} from './access.mjs';
+import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts,reserveResend} from './core.mjs';
+import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from './access.mjs';
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel} from './proof.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
@@ -65,6 +65,7 @@ async function resolveDownloadChannel(guild,generationChannel){
   return matches.length===1?matches[0]:null;
 }
 async function authorized(userId){
+  if(!await hasApprovedProof(pool,userId,BUCKET))return false;
   const {guild,role,channel}=await accessContext();
   const member=await guild.members.fetch(userId).catch(()=>null);
   if(!member?.roles?.cache?.has(role.id))return false;
@@ -81,11 +82,13 @@ async function accessDiagnostics(userId){
   const hasRole=Boolean(member?.roles.cache.has(role.id));
   const canView=target=>Boolean(member&&target?.permissionsFor?.(member)?.has(PermissionFlagsBits.ViewChannel));
   const genVisible=canView(channel),downloadVisible=canView(download);
-  const allOK=hasRole&&genVisible&&downloadVisible;
+  const approved=await hasApprovedProof(pool,userId,BUCKET);
+  const allOK=approved&&hasRole&&genVisible&&downloadVisible;
   return {
     allOK,
     text:[
       '**Diagnóstico de acesso External FiveM**',
+      (approved?'✅':'❌')+' Comprovante aprovado pela equipe no Supabase',
       (hasRole?'✅':'❌')+' Cargo obrigatório <@&'+role.id+'>',
       (genVisible?'✅':'❌')+' Acesso a <#'+channel.id+'>',
       (downloadVisible?'✅':'❌')+' Acesso ao #download',
@@ -135,6 +138,7 @@ async function deliver(userId,existing=null){
   if(result.kind==='empty')return 'O estoque de External FiveM está vazio.';
   if(result.kind==='cooldown')return 'Você poderá gerar outra key '+timeTag(result.nextAt)+'.';
   if(result.kind==='active_other')return 'Você já tem uma key ativa de outro produto. Aguarde o vencimento e o intervalo de liberação.';
+  if(result.kind==='existing'&&!existing)return 'Você já recebeu uma key ativa. Não foi gerada outra. Consulte a sua DM anterior ou use /resgatar para solicitar um novo envio (no máximo uma vez por minuto).';
   if(result.bucket!==BUCKET)throw Error('A key não é External FiveM.');
   try{
     const user=await client.users.fetch(userId);
@@ -225,7 +229,6 @@ client.once('ready',()=>{
   console.log('Bot conectado como '+client.user.tag);
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
-    await grantAccess(OWNER_ID).catch(e=>console.warn('Não foi possível dar o cargo ao proprietário:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
   })().catch(e=>console.error('Falha na inicialização do painel:',e.message));
 });
@@ -255,7 +258,7 @@ client.on('interactionCreate',async i=>{
     await i.deferReply({flags:MessageFlags.Ephemeral});
     try{
       if(!await authorized(i.user.id))
-        return i.editReply(ACCESS_DENIED_MESSAGE);
+        return i.editReply(VERIFICATION_REQUIRED_MESSAGE+'\n'+ACCESS_DENIED_MESSAGE);
       if(i.customId!==GENERATE_BUTTON_ID)
         return i.editReply('Painel antigo. Use o novo botão Gerar Key Free External.');
       return i.editReply(await deliver(i.user.id));
@@ -293,16 +296,17 @@ client.on('interactionCreate',async i=>{
     }
     if(name==='corrigir-meu-acesso'){
       await configureAccessChannels();
-      await grantAccess(i.user.id);
+      if(await hasApprovedProof(pool,i.user.id,BUCKET))await grantAccess(i.user.id);
       return i.editReply((await accessDiagnostics(i.user.id)).text);
     }
     if(name==='liberar')return submitProof(i);
     if(name==='key'||name==='resgatar'){
       if(!await authorized(i.user.id))
-        return i.editReply(ACCESS_DENIED_MESSAGE);
+        return i.editReply(VERIFICATION_REQUIRED_MESSAGE+'\n'+ACCESS_DENIED_MESSAGE);
       if(name==='resgatar'){
         const active=await recover(pool,i.user.id,cipher);
         if(!active||active.bucket!==BUCKET)return i.editReply('Nenhuma key External FiveM ativa para recuperar.');
+        if(!await reserveResend(pool,i.user.id))return i.editReply('Aguarde 1 minuto para usar /resgatar novamente. A key anterior continua válida.');
         return i.editReply(await deliver(i.user.id,active));
       }
       return i.editReply(await deliver(i.user.id));

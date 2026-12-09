@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {hasRequiredDiscordAccess,ACCESS_DENIED_MESSAGE} from '../access.mjs';
+import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from '../access.mjs';
 import {readFile} from 'node:fs/promises';
 
 const role='1580111447965569024';
@@ -36,7 +36,7 @@ test('todas as rotas de emissão checam permissão efetiva e não pulam o cargo 
   assert.ok(index.includes('if(!await authorized(i.user.id))'));
   assert.ok(!index.includes('if(userId===OWNER_ID)return true'));
   assert.ok(index.includes("content:ACCESS_DENIED_MESSAGE"));
-  assert.ok(index.includes('return i.editReply(ACCESS_DENIED_MESSAGE)'));
+  assert.ok(index.includes('return i.editReply(VERIFICATION_REQUIRED_MESSAGE+'));
 });
 
 test('migração guarda HWID External FiveM e só permite reset aprovado',async()=>{
@@ -47,4 +47,21 @@ test('migração guarda HWID External FiveM e só permite reset aprovado',async(
   assert.ok(sql.includes("r.status = 'approved' AND r.resolved_at IS NOT NULL"));
   assert.ok(sql.includes('EXTERNAL_LICENSE_ACCOUNT_LOCKED'));
   assert.ok(sql.includes('BEFORE INSERT OR UPDATE OF device_hash,license_id'));
+});
+
+test('apenas comprovante aprovado e resolvido libera acesso no banco',async()=>{
+  const calls=[];
+  const pool={query:async(sql,params)=>{
+    calls.push({sql,params});
+    return {rowCount:params[0]==='123456789012345678'?1:0};
+  }};
+  assert.equal(await hasApprovedProof(pool,'123456789012345678'),true);
+  assert.equal(await hasApprovedProof(pool,'123456789012345679'),false);
+  assert.equal(await hasApprovedProof(pool,'invalido'),false);
+  assert.equal(calls.length,2);
+  assert.ok(calls[0].sql.includes("status='approved'"));
+  assert.ok(calls[0].sql.includes('resolved_at IS NOT NULL'));
+  assert.deepEqual(calls[0].params,['123456789012345678','external_fivem']);
+  assert.match(VERIFICATION_REQUIRED_MESSAGE,/ACESSO NEGADO/);
+  assert.match(VERIFICATION_REQUIRED_MESSAGE,/print ainda não foi aprovado/);
 });
