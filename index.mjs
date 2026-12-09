@@ -6,7 +6,7 @@ import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCoun
 import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from './access.mjs';
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel,warmLocalOCR} from './proof.mjs';
 import {decideVisualReview,reviewReply} from './auto-review.mjs';
-import {isDiscordId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from './manual-verification.mjs';
+import {isDiscordId,parseVerificationId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from './manual-verification.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
@@ -28,11 +28,11 @@ const PANEL_TEXT=[
 const commands=[
   new SlashCommandBuilder().setName('liberar').setDescription('Enviar comprovante para solicitar acesso')
     .addAttachmentOption(o=>o.setName('print').setDescription('Print da inscrição no canal Collins Store').setRequired(true)),
-  new SlashCommandBuilder().setName('verificar').setDescription('Aprovar print pelo ID da conta ou mensagem (somente dono)')
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-    .addStringOption(o=>o.setName('id').setDescription('ID do usuário ou mensagem com o print').setRequired(true)),
-  new ContextMenuCommandBuilder().setName('Verificar print').setType(ApplicationCommandType.Message)
-    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
+  // No Discord permission filter: OWNER_ID is checked inside the interaction.
+  // ManageGuild hid the command even from the configured owner without that permission.
+  new SlashCommandBuilder().setName('verificar').setDescription('Aprovar print por pedido, usuário ou mensagem (só dono)')
+    .addStringOption(o=>o.setName('id').setDescription('Número do pedido ou ID de usuário/mensagem').setRequired(true)),
+  new ContextMenuCommandBuilder().setName('Verificar print').setType(ApplicationCommandType.Message),
   new SlashCommandBuilder().setName('key').setDescription('Gerar Key Free External após liberação'),
   new SlashCommandBuilder().setName('resgatar').setDescription('Reenviar por DM uma key ainda válida'),
   new SlashCommandBuilder().setName('stock').setDescription('Importar keys External FiveM (somente dono)')
@@ -418,18 +418,9 @@ async function manuallyApproveMessage(message,reviewerId){
     '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'>.'+
     (marked?' Print original marcado com ✅.':' Não consegui adicionar a reação no print. Confira a permissão Adicionar reações.');
 }
-async function manuallyApproveById(rawId,reviewerId){
-  if(!isDiscordId(rawId))throw Error('Informe um ID de usuário ou mensagem válido do Discord.');
-  const channel=await proofChannelForGuild();
-  const message=await channel.messages.fetch(rawId).catch(()=>null);
-  if(message)return manuallyApproveMessage(message,reviewerId);
-  const q=await pool.query(
-    "SELECT id,discord_user,image_url,visual_evidence FROM keyfree_private.requests "+
-    "WHERE discord_user=$1 AND bucket=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
-    [rawId,BUCKET]
-  );
-  if(!q.rowCount)throw Error('ID não corresponde a uma mensagem acessível ou usuário com print registrado.');
-  const request=q.rows[0];
+async function approveRecordedRequest(request,reviewerId,channel){
+  if(!isDiscordId(request?.discord_user)||!String(request.image_url||'').startsWith('https://cdn.discordapp.com/'))
+    throw Error('O pedido não contém um comprovante de imagem válido.');
   const original=await originalMessageForRequest(request,channel);
   const result=await approveStoredProof(request.id,reviewerId,original);
   const marked=original?await markApprovedMessage(original,result.id,!result.wasApproved):false;
@@ -437,6 +428,28 @@ async function manuallyApproveById(rawId,reviewerId){
     (marked?' Print original marcado com ✅.':original?
       ' Não consegui reagir ao print original. Confira Adicionar reações.':
       ' Não foi possível localizar o print original para reagir.');
+}
+async function manuallyApproveById(rawId,reviewerId){
+  const id=parseVerificationId(rawId);
+  const channel=await proofChannelForGuild();
+  if(id.kind==='request'){
+    const q=await pool.query(
+      "SELECT id,discord_user,image_url,visual_evidence FROM keyfree_private.requests "+
+      "WHERE id=$1 AND bucket=$2 LIMIT 1",
+      [id.value,BUCKET]
+    );
+    if(!q.rowCount)throw Error('Pedido #'+id.value+' não encontrado.');
+    return approveRecordedRequest(q.rows[0],reviewerId,channel);
+  }
+  const message=await channel.messages.fetch(id.value).catch(()=>null);
+  if(message)return manuallyApproveMessage(message,reviewerId);
+  const q=await pool.query(
+    "SELECT id,discord_user,image_url,visual_evidence FROM keyfree_private.requests "+
+    "WHERE discord_user=$1 AND bucket=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+    [id.value,BUCKET]
+  );
+  if(!q.rowCount)throw Error('ID não corresponde a uma mensagem acessível ou usuário com print registrado.');
+  return approveRecordedRequest(q.rows[0],reviewerId,channel);
 }
 
 async function createProofRequest(userId,attachment,message=null){

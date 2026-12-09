@@ -110,3 +110,7 @@ A partir desta revisão, **nenhum print deve ficar indefinidamente parado em sta
 ### OCR automático
 
 O OCR tenta ler página completa, texto esparso e regiões do cabeçalho. Se não reconhecer canal e botão, retorna como inconclusivo para revisão manual; não declara que a foto é falsa. Nenhum OCR de screenshot garante 100% de acerto, e uma imagem não comprova a inscrição real diretamente com o YouTube.
+
+### Comando /verificar visível ao proprietário
+
+O comando `/verificar` e o menu **Apps → Verificar print** não exigem mais o filtro Discord **Gerenciar Servidor** para aparecer. Somente o proprietário definido em `OWNER_ID` pode executá-los; outras pessoas recebem acesso negado. Use `/verificar id:16` para o pedido #16, ou informe um ID de usuário ou de mensagem. É necessário atualizar o bot no Render para republicar os comandos no Discord.

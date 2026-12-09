@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {isDiscordId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from '../manual-verification.mjs';
+import {isDiscordId,parseVerificationId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from '../manual-verification.mjs';
 
 const userId='123456789012345678';
 const ownerId='987654321098765432';
@@ -107,4 +107,25 @@ test('clique direito e slash são exclusivos do dono e marcam a imagem original'
   assert.ok(code.includes('WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='));
   assert.ok(code.includes('await rest.put(Routes.applicationCommands(client.user.id),{body:commands})'));
   assert.ok(code.includes('source_message_id'));
+});
+
+test('verificar aceita número do pedido #16 e também IDs Discord sem confundir os dois',()=>{
+  assert.deepEqual(parseVerificationId('16'),{kind:'request',value:'16'});
+  assert.deepEqual(parseVerificationId('#16'),{kind:'request',value:'16'});
+  assert.deepEqual(parseVerificationId(' 16 '),{kind:'request',value:'16'});
+  assert.deepEqual(parseVerificationId(userId),{kind:'discord',value:userId});
+  assert.deepEqual(parseVerificationId(messageId),{kind:'discord',value:messageId});
+  for(const value of ['0','-16','abc','15.5','1234567890123456789012'])
+    assert.throws(()=>parseVerificationId(value),/Use o número do pedido/);
+});
+
+test('comando manual fica disponível ao dono sem Gerenciar Servidor, mas valida OWNER_ID antes de executar',async()=>{
+  const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  const manual=code.slice(code.indexOf("new SlashCommandBuilder().setName('verificar')"),code.indexOf("new SlashCommandBuilder().setName('key')"));
+  assert.ok(!manual.includes('.setDefaultMemberPermissions('));
+  assert.ok(code.includes("if(!isOwner(i))return i.reply({content:'Verificação manual exclusiva do proprietário.'"));
+  assert.ok(code.includes("['stock','estoque','revisar','verificar','pendentes'"));
+  assert.ok(code.includes("if(id.kind==='request')"));
+  assert.ok(code.includes("WHERE id=$1 AND bucket=$2 LIMIT 1"));
+  assert.ok(code.includes("return approveRecordedRequest(q.rows[0],reviewerId,channel)"));
 });
