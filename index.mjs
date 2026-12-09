@@ -4,9 +4,9 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts} from './core.mjs';
 import {hasRequiredDiscordAccess,ACCESS_DENIED_MESSAGE} from './access.mjs';
-import {analyzeSubscriptionScreenshot,visualStatusLabel} from './proof.mjs';
+import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel} from './proof.mjs';
 
-const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,OPENAI_API_KEY,OPENAI_VISION_MODEL='gpt-4.1-mini',WATCH_CHANNEL_IMAGES='false'}=process.env;
+const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,OPENAI_API_KEY,OPENAI_VISION_MODEL='gpt-4.1-mini',WATCH_CHANNEL_IMAGES='false',VISION_SECOND_PASS='true'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
 const cipher=cipherTools(STOCK_ENCRYPTION_KEY),pool=new pg.Pool({connectionString:DATABASE_URL,ssl:{rejectUnauthorized:true},max:5});
 const watchImages=WATCH_CHANNEL_IMAGES==='true';
@@ -168,16 +168,29 @@ async function ensurePanel(){
   }else await channel.send(panelPayload());
   console.log('Painel External FiveM atualizado.');
 }
-function proofEmbed(id,visual){
-  const visuallyValid=visual==='visual_match';
+function proofEmbed(id,evidence){
+  const e=typeof evidence==='string'?{status:evidence}:evidence||{status:'unavailable'};
+  const green=e.status==='visual_match',red=e.status==='not_subscribed';
+  const safe=text=>String(text||'').replace(/[@<>`]/g,' ').trim();
+  const context=[];
+  if(e.language&&e.language!=='indeterminado')context.push('**Idioma detectado:** '+safe(e.language).slice(0,30));
+  if(e.channel_identity)context.push('**Canal:** '+identityLabel(e.channel_identity));
+  if(e.button_text)context.push('**Botão identificado:** '+safe(e.button_text).slice(0,65));
+  if(Number.isFinite(e.confidence)&&e.confidence>0){
+    context.push('**Confiança da leitura visual:** '+Math.round(e.confidence*100)+'% (não é prova de inscrição)');
+  }
+  if(e.reason)context.push('**Análise:** '+safe(e.reason).slice(0,230));
+  if(e.review_passes===2)context.push('**Conferência extra:** realizada por análise adicional.');
   return new EmbedBuilder()
-    .setColor(visuallyValid?0x22c55e:visual==='not_subscribed'?0xdc2626:0xf59e0b)
-    .setTitle(visuallyValid?'✅ CHECKER VERDE: PRINT COMPATÍVEL':visual==='not_subscribed'?'❌ PRINT NÃO CONFIRMADO':'⚠️ PRINT EM REVISÃO')
-    .setDescription(
-      '**Pedido #'+id+'**\n'+visualStatusLabel(visual)+
-      '\n\nA análise é apenas visual. A imagem não comprova que uma conta realmente segue o canal.\n'+
-      '**O cargo só será liberado após aprovação da equipe** pelo comando /revisar.'
-    );
+    .setColor(green?0x22c55e:red?0xdc2626:0xf59e0b)
+    .setTitle(green?'✅ CHECKER VERDE: PRINT VISUALMENTE COMPATÍVEL':red?'❌ PRINT NÃO COMPATÍVEL':'⚠️ PRINT EM REVISÃO')
+    .setDescription([
+      '**Pedido #'+id+'**',visualStatusLabel(e.status),
+      ...context,
+      '',
+      'O idioma ou o nome exibido podem variar. Uma imagem NÃO confirma uma inscrição verdadeira no YouTube.',
+      '**O cargo só é entregue após a aprovação da equipe**, pelo comando /revisar.'
+    ].join('\n'));
 }
 async function createProofRequest(userId,attachment){
   const mimeType=(attachment?.contentType||'').split(';')[0].toLowerCase();
@@ -188,14 +201,15 @@ async function createProofRequest(userId,attachment){
     [userId,attachment.url,hash]);
   if(!created.rowCount)return null;
   const id=created.rows[0].id;
-  const visual=await analyzeSubscriptionScreenshot({
-    bytes:proof,mimeType,apiKey:OPENAI_API_KEY,model:OPENAI_VISION_MODEL
+  const evidence=await analyzeSubscriptionEvidence({
+    bytes:proof,mimeType,apiKey:OPENAI_API_KEY,model:OPENAI_VISION_MODEL,
+    checkRenamedChannelTwice:VISION_SECOND_PASS!=='false'
   });
   await pool.query(
-    'UPDATE keyfree_private.requests SET visual_check=$1,visual_checked_at=now() WHERE id=$2',
-    [visual,id]
+    'UPDATE keyfree_private.requests SET visual_check=$1,visual_checked_at=now(),visual_evidence=$2::jsonb WHERE id=$3',
+    [evidence.status,JSON.stringify(evidence),id]
   ).catch(e=>console.warn('Falha ao salvar checker visual:',e.code||e.message));
-  return {id,visual};
+  return {id,evidence};
 }
 async function submitProof(i){
   if(!i.guildId)return i.editReply('Use /liberar no servidor Collins Store.');
@@ -207,7 +221,7 @@ async function submitProof(i){
   if(recent.rowCount)return i.editReply('Aguarde um minuto antes de reenviar o comprovante.');
   const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
   if(!proof)return i.editReply('Esse print já foi utilizado ou existe um pedido aguardando análise.');
-  return i.editReply({embeds:[proofEmbed(proof.id,proof.visual)]});
+  return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence)]});
 }
 
 client.once('ready',()=>{
@@ -232,7 +246,7 @@ if(watchImages){
       const image=[...message.attachments.values()].find(a=>['image/png','image/jpeg','image/webp'].includes((a.contentType||'').split(';')[0].toLowerCase())&&a.size<=5*1024*1024);
       if(!image)return;
       const created=await createProofRequest(message.author.id,image);
-      if(created)await message.reply({embeds:[proofEmbed(created.id,created.visual)],allowedMentions:{repliedUser:false}});
+      if(created)await message.reply({embeds:[proofEmbed(created.id,created.evidence)],allowedMentions:{repliedUser:false}});
     }catch(e){console.warn('Falha no checker de print:',e.code||e.message);}
   });
 }
@@ -297,8 +311,16 @@ client.on('interactionCreate',async i=>{
       return i.editReply(await deliver(i.user.id));
     }
     if(name==='pendentes'){
-      const q=await pool.query("SELECT id,discord_user,image_url,visual_check FROM keyfree_private.requests WHERE status='pending' AND bucket='external_fivem' ORDER BY id LIMIT 15");
-      return i.editReply(q.rowCount?q.rows.map(r=>'#'+r.id+' • <@'+r.discord_user+'> • '+visualStatusLabel(r.visual_check)+' • '+r.image_url).join('\n'):'Nenhum comprovante pendente.');
+      const q=await pool.query("SELECT id,discord_user,image_url,visual_check,visual_evidence FROM keyfree_private.requests WHERE status='pending' AND bucket='external_fivem' ORDER BY id LIMIT 15");
+      return i.editReply(q.rowCount?q.rows.map(r=>{
+        const e=r.visual_evidence||{};
+        const context=[e.language?'idioma '+String(e.language).slice(0,18):'',
+          e.channel_identity?identityLabel(e.channel_identity):'',
+          e.button_text?'botão '+String(e.button_text).replace(/[@<>]/g,' ').slice(0,50):'']
+          .filter(Boolean).join(' | ');
+        return '#'+r.id+' • <@'+r.discord_user+'> • '+visualStatusLabel(r.visual_check)+
+          (context?'\n'+context:'')+'\n'+r.image_url;
+      }).join('\n').slice(0,1900):'Nenhum comprovante pendente.');
     }
     if(name==='revisar'){
       const id=i.options.getString('id'),decision=i.options.getString('decisao');
