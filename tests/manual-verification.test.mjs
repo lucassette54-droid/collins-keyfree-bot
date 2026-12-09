@@ -143,7 +143,7 @@ test('mensagem de aprovação tem nome curto e identifica o responsável',async(
 });
 test('respostas públicas do checker são temporárias e o print original permanece',async()=>{
   const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
-  assert.ok(source.includes('const PROOF_REPLY_TTL_MS=60_000;'));
+  assert.ok(source.includes('const PROOF_REPLY_TTL_MS=BOT_NOTICE_TTL_MS;'));
   assert.ok(source.includes('scheduleTemporaryReplyDeletion(sent);'));
   assert.ok(source.includes('void sent.delete().catch('));
   assert.ok(source.includes('const reply=payload=>temporaryProofReply(message,payload);'));
@@ -163,16 +163,16 @@ test('removido /resgatar sem alterar a exigência de acesso às keys',async()=>{
 });
 
 
-test('todas as mensagens públicas do bot, incluindo aviso de já aprovado, expiram em 60 segundos',async()=>{
+test('todas as mensagens públicas do bot, incluindo aviso de já aprovado, expiram em 15 segundos',async()=>{
   const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
   assert.ok(code.includes("const reply=payload=>temporaryProofReply(message,payload);"));
   assert.ok(code.includes("return reply({content:'✅ Sua verificação já foi aprovada."));
   assert.ok(code.includes("client.on('messageCreate',message=>{"));
   assert.ok(code.includes("message.author?.id===client.user?.id&&message.guildId"));
   assert.ok(code.includes("scheduleTemporaryReplyDeletion(message);"));
-  assert.ok(code.includes("await cleanupOldBotMessages().catch("));
+  assert.ok(code.includes("await cleanupOldBotMessages({deep:true}).catch("));
   assert.ok(code.includes("if(sent.guildId&&isLegacyPanel(sent))return;"));
-  assert.ok(code.includes("const PROOF_REPLY_TTL_MS=60_000;"));
+  assert.ok(code.includes("const PROOF_REPLY_TTL_MS=BOT_NOTICE_TTL_MS;"));
   assert.ok(code.includes("const scheduledReplyIds=new Set();"));
   assert.ok(code.includes("void sent.delete().catch("));
   assert.ok(code.includes("await sendTemporaryDM(user,'✅ Seu print foi aprovado"));
@@ -188,4 +188,17 @@ test('DM de key permanece até expiração de até uma hora e o painel fica no c
   assert.ok(code.includes("await ensurePanel().catch("));
   assert.ok(code.includes("GatewayIntentBits.GuildMessages,...(watchImages?[GatewayIntentBits.MessageContent]:[])"));
   assert.ok(code.includes("return i.reply({content:'Comando exclusivo do proprietário.',flags:MessageFlags.Ephemeral})"));
+});
+
+
+test('limpeza periódica garante deleção mesmo se o temporizador do Render for perdido',async()=>{
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes("const PROOF_REPLY_TTL_MS=BOT_NOTICE_TTL_MS;"));
+  assert.ok(source.includes("setInterval(()=>void cleanupOldBotMessages({onlyProof:true})"));
+  assert.ok(source.includes("setInterval(()=>void cleanupOldBotMessages().catch"));
+  assert.ok(source.includes("await cleanupOldBotMessages({deep:true})"));
+  assert.ok(source.includes("sweepBotNotices({"));
+  assert.ok(source.includes("botId:client.user.id"));
+  assert.ok(source.includes("isPermanent:isLegacyPanel"));
+  assert.ok(source.includes("ttlMs:PROOF_REPLY_TTL_MS"));
 });

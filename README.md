@@ -91,7 +91,7 @@ A partir desta revisão, **nenhum print deve ficar indefinidamente parado em sta
 2. **Aprova visualmente** apenas se o OCR reconhecer o @handle `@CollinsStore-t1r`, o estado inscrito sem contradições e leitura de confiança suficiente (>=80%).
 3. Só registra `approved` **após entregar o cargo Discord com sucesso**, mantendo a exigência de cargo e acesso aos canais para gerar keys.
 4. Para prints ilegíveis, incertos, com outro canal, erro de OCR ou imagem vencida, registra `rejected`, explica o motivo e pede uma nova imagem. Não aprova qualquer print apenas para eliminar pendências.
-5. Na inicialização, e novamente a cada 60 segundos, busca até seis pedidos antigos que estão `pending` há mais de 90 segundos, relê a imagem e conclui o processamento. O resultado é informado por DM quando possível.
+5. Na inicialização, e novamente a cada 15 segundos, busca até seis pedidos antigos que estão `pending` há mais de 90 segundos, relê a imagem e conclui o processamento. O resultado é informado por DM quando possível.
 6. Cada OCR tem limite de 30 segundos para não deixar pedidos presos. O resultado visual, motivo e método ficam registrados em `visual_evidence` do Supabase.
 7. O comando `/pendentes` apresenta os últimos 15 resultados, e o proprietário pode corrigir uma rejeição com `/revisar`.
 
@@ -116,14 +116,18 @@ O comando `/verificar` e o menu **Apps → Verificar print** não exigem mais o 
 
 ### Respostas temporárias no #liberar-acesso
 
-As respostas públicas do checker, tanto as análises de imagem quanto o aviso **✅ PRINT APROVADO**, são apagadas **60 segundos** após serem enviadas. A mensagem original do usuário e a reação ✅ permanecem no canal. Comandos com respostas privadas, como `/verificar` e `/liberar`, continuam privados; o Discord não permite tornar uma resposta comum a uma imagem *ephemeral*. O prazo de exclusão depende do bot continuar online. O registro da aprovação fica salvo no Supabase.
+As respostas públicas do checker, tanto as análises de imagem quanto o aviso **✅ PRINT APROVADO**, são apagadas **15 segundos** após serem enviadas. A mensagem original do usuário e a reação ✅ permanecem no canal. Comandos com respostas privadas, como `/verificar` e `/liberar`, continuam privados; o Discord não permite tornar uma resposta comum a uma imagem *ephemeral*. O prazo de exclusão depende do bot continuar online. O registro da aprovação fica salvo no Supabase.
 
 ## Mensagens temporárias em todos os canais
 
-Todas as mensagens **normais enviadas pelo Collins Bot** em canais do servidor (inclusive "✅ Sua verificação já foi aprovada", erros e avisos) somem depois de **60 segundos**, não apenas as respostas do OCR. O bot remove mensagens antigas suas até o limite da varredura do histórico ao reiniciar. Mensagens por DM sobre aprovações e recusas também são excluídas após 60 segundos. A key enviada por DM permanece disponível até vencer (no máximo 1 hora) e então também é apagada, desde que o bot continue ligado.
+Todas as mensagens **normais enviadas pelo Collins Bot** em canais do servidor (inclusive "✅ Sua verificação já foi aprovada", erros e avisos) somem depois de **15 segundos**, não apenas as respostas do OCR. O bot remove mensagens antigas suas até o limite da varredura do histórico ao reiniciar. Mensagens por DM sobre aprovações e recusas também são excluídas após 15 segundos. A key enviada por DM permanece disponível até vencer (no máximo 1 hora) e então também é apagada, desde que o bot continue ligado.
 
 O único post público permanente do bot é o **painel com o botão Gerar Key Free External**, necessário para emitir keys. O print enviado pelo usuário, o cargo, a reação ✅ e os registros no banco permanecem. Respostas de slash commands continuam privadas (ephemeral).
 
 ## Reimportar keys usadas e vencidas
 
 No privado do bot, envie novamente suas keys no comando `/stock`. Uma key que **já passou pelo estoque** pode voltar para disponível se **venceu e concluiu também o cooldown de 2 horas**, não está revogada, não está vinculada a uma conta nem possui claim ativa. A operação limpa a atribuição antiga, redefine o vencimento e recoloca a key no estoque, de forma transacional. O comando informa quantas foram **devolvidas**, quantas ainda estão ativas/em cooldown e quantas são inválidas. Não recria keys revogadas ou que estejam vinculadas a alguém. A key reutilizada já foi conhecida por um usuário anterior, portanto só recoloque se aceitar esse risco de segurança.
+
+### Limpeza reforçada de mensagens
+
+O bot verifica **#liberar-acesso a cada 5 segundos** e os demais canais a cada **30 segundos**, apagando somente suas próprias mensagens com mais de **15 segundos**, exceto o painel fixo de geração. Na inicialização ele também confere até cinco páginas recentes por canal. Esta rotina não depende do temporizador original nem de receber eventos das próprias mensagens. O Discord não oferece mensagens efêmeras para replies comuns, portanto a solução é apagá-las após o prazo; mensagens privadas de comandos continuam efêmeras. Respostas antigas que estejam fora do histórico buscado não são atingidas pela varredura.
