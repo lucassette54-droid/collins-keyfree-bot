@@ -78,6 +78,7 @@ async function configureAccessChannels(){
   for(const target of targets){
     await target.permissionOverwrites.edit(guild.roles.everyone,{ViewChannel:false},{reason:'Proteger canais External FiveM'});
     await target.permissionOverwrites.edit(role,{ViewChannel:true,ReadMessageHistory:true},{reason:'Acesso External FiveM por cargo'});
+    await target.permissionOverwrites.edit(bot,{ViewChannel:true,ReadMessageHistory:true,SendMessages:true},{reason:'Manter acesso do bot aos canais privados'});
   }
   console.log('Cargo configurado para #'+channel.name+' e #'+downloads[0].name);
   return downloads[0].name;
@@ -151,8 +152,10 @@ async function submitProof(i){
 }
 client.once('ready',()=>{
   console.log('Bot conectado como '+client.user.tag);
-  configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
-  ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
+  (async()=>{
+    await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
+    await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
+  })().catch(e=>console.error('Falha na inicialização do painel:',e.message));
 });
 client.on('interactionCreate',async i=>{
   if(i.isButton()){
