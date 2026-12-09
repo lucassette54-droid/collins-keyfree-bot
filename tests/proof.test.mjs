@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {analyzeSubscriptionEvidence,analyzeSubscriptionScreenshot,evaluateOCRText,visualStatusLabel,identityLabel,ocrLanguages} from '../proof.mjs';
+import {analyzeSubscriptionEvidence,analyzeSubscriptionScreenshot,evaluateOCRText,visualStatusLabel,identityLabel,ocrLanguages,mergeOCRPasses} from '../proof.mjs';
 
 const bytes=Buffer.from('mock-png');
 function fakeOCR(text,confidence=92){return async()=>({text,confidence});}
@@ -89,4 +89,33 @@ test('Idiomas para Tesseract são array, não a string eng+por+spa',()=>{
     if(previous===undefined)delete process.env.OCR_LANGUAGES;
     else process.env.OCR_LANGUAGES=previous;
   }
+});
+
+test('leitura em duas passagens combina @handle e Inscrito da mesma imagem',()=>{
+  const combined=mergeOCRPasses(
+    {text:'Collins Store\n@CollinsStore-t1r',confidence:66},
+    {text:'Inscrito\nPágina inicial',confidence:71}
+  );
+  const e=evaluateOCRText(combined);
+  assert.equal(e.status,'visual_match');
+  assert.equal(combined.passes,2);
+});
+
+test('com 66% não libera só porque aparece Collins Store; precisa do botão e do handle',()=>{
+  assert.equal(evaluateOCRText({text:'Collins Store',confidence:66}).status,'uncertain');
+  assert.equal(evaluateOCRText({text:'@CollinsStore-t1r',confidence:66}).status,'uncertain');
+  assert.equal(evaluateOCRText({text:'Collins Store Inscrito',confidence:66}).status,'uncertain');
+  assert.equal(evaluateOCRText({text:'@CollinsStore-t1r Inscrito',confidence:66}).status,'visual_match');
+});
+
+test('aceita troca OCR entre 1/I/l apenas perto do @handle, nunca nome isolado',()=>{
+  const e=evaluateOCRText({text:'@CollinsStore-tIr Inscrito',confidence:90});
+  assert.equal(e.status,'visual_match');
+  assert.equal(e.channel_identity,'ocr_handle_variant');
+  assert.equal(evaluateOCRText({text:'Collins Store Inscrito',confidence:90}).status,'uncertain');
+});
+
+test('contradição entre duas leituras mantém resultado inconclusivo',()=>{
+  const data=mergeOCRPasses({text:'@CollinsStore-t1r Inscrito',confidence:90},{text:'Inscrever-se',confidence:85});
+  assert.equal(evaluateOCRText(data).status,'uncertain');
 });

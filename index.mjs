@@ -186,6 +186,7 @@ function proofEmbed(id,evidence,review){
   }
   if(e.reason)context.push('**Análise:** '+safe(e.reason).slice(0,230));
   if(e.engine==='ocr_local')context.push('**Motor:** OCR local, sem API paga.');
+  if(Number(e.review_passes)>1)context.push('**Tentativas de leitura:** '+Number(e.review_passes)+' modos de OCR.');
   return new EmbedBuilder()
     .setColor(green?0x22c55e:red?0xdc2626:0xf59e0b)
     .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':red?'⚠️ PRINT NÃO ACEITO':'⏳ PROCESSANDO IMAGEM')
@@ -193,7 +194,7 @@ function proofEmbed(id,evidence,review){
       '**Pedido #'+id+'**',visualStatusLabel(e.status),
       ...context,
       '',
-      'Leitura automática de texto, sem IA paga. O nome exibido pode mudar, mas sem @handle visível o resultado será inconclusivo. Um print NÃO comprova inscrição real.',
+      'Leitura de texto sem API paga. Envie a tela com o cabeçalho do canal e o botão Inscrito visíveis. Nome ou logotipo sozinhos não confirmam o canal. O print NÃO comprova inscrição real.',
       reviewReply(id,review)||'A análise será concluída automaticamente.'
     ].join('\n'));
 }
@@ -257,7 +258,7 @@ async function completeVisualReview({id,userId,hash,evidence}){
 }
 async function reviewStoredPending(){
   const pending=await pool.query(
-    `SELECT id,discord_user,image_url,proof_hash
+    `SELECT id,discord_user,image_url,proof_hash,visual_evidence
        FROM keyfree_private.requests
       WHERE bucket='external_fivem' AND status='pending'
         AND created_at<now()-interval '90 seconds'
@@ -277,6 +278,8 @@ async function reviewStoredPending(){
         button_text:'',needs_manual_review:false,engine:'ocr_local'};
       console.warn('Não foi possível reler o pedido #'+request.id+':',err.code||err.message);
     }
+    // Preserve a one-time retry marker even when old Discord links expire.
+    evidence.ocr_revision='sparse_v2';
     const decision=await completeVisualReview({
       id:request.id,userId:request.discord_user,hash:request.proof_hash,evidence
     });
@@ -285,6 +288,32 @@ async function reviewStoredPending(){
       .then(user=>user.send(reviewReply(request.id,decision)))
       .catch(err=>console.warn('Não foi possível avisar usuário do pedido #'+request.id+':',err.code||err.message));
   }
+}
+// Upgrade a small number of recent OCR-only false negatives once per revision.
+// Never re-open manually moderated proofs or known unsubscribed screenshots.
+async function retryRecentOcrFailures(){
+  const result=await pool.query(`
+    UPDATE keyfree_private.requests SET status='pending',resolved_at=NULL
+     WHERE id IN (
+       SELECT r.id FROM keyfree_private.requests AS r
+        WHERE r.bucket='external_fivem' AND r.status='rejected'
+          AND r.visual_check IN ('uncertain','unavailable')
+          AND r.created_at>now()-interval '24 hours'
+          AND r.created_at<now()-interval '90 seconds'
+          AND r.visual_evidence->>'auto_review'='true'
+          AND COALESCE(r.visual_evidence->>'ocr_revision','')<>'sparse_v2'
+          AND abs(extract(epoch FROM (r.resolved_at-r.visual_checked_at)))<1
+          AND NOT EXISTS (
+            SELECT 1 FROM keyfree_private.requests AS current
+             WHERE current.discord_user=r.discord_user
+               AND current.bucket='external_fivem'
+               AND current.status IN ('pending','approved')
+          )
+        ORDER BY r.created_at DESC LIMIT 12
+     )
+     RETURNING id
+  `);
+  if(result.rowCount)console.log('Reprocessando OCR inconclusivo anterior:',result.rowCount);
 }
 let oldReviewBusy=false;
 async function runOldReview(){
@@ -343,6 +372,7 @@ client.once('ready',()=>{
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
+    await retryRecentOcrFailures().catch(e=>console.warn('Não foi possível reabrir OCR inconclusivo:',e.message));
     setInterval(runOldReview,60000).unref();
     void runOldReview();
   })().catch(e=>console.error('Falha na inicialização do painel:',e.message));
