@@ -131,3 +131,7 @@ No privado do bot, envie novamente suas keys no comando `/stock`. Uma key que **
 ### Limpeza reforçada de mensagens
 
 O bot verifica **#liberar-acesso a cada 5 segundos** e os demais canais a cada **30 segundos**, apagando somente suas próprias mensagens com mais de **15 segundos**, exceto o painel fixo de geração. Na inicialização ele também confere até cinco páginas recentes por canal. Esta rotina não depende do temporizador original nem de receber eventos das próprias mensagens. O Discord não oferece mensagens efêmeras para replies comuns, portanto a solução é apagá-las após o prazo; mensagens privadas de comandos continuam efêmeras. Respostas antigas que estejam fora do histórico buscado não são atingidas pela varredura.
+
+## Reparação automática do cargo após aprovação
+
+Se um pedido está `approved` no Supabase mas o membro não recebeu mais o cargo, o bot **consulta o membro diretamente no Discord, atribui o cargo e consulta de novo** para confirmar. Isso acontece em novos prints, `/liberar`, `/meu-acesso`, antes de gerar uma key e na inicialização para até 100 aprovações recentes/registradas. Se faltar **Gerenciar Cargos**, a posição do cargo do bot não estiver acima do cargo liberado, ou os canais estiverem sem permissão, a resposta avisa que o banco está aprovado mas o acesso não foi concluído; não afirma sucesso. Depois do deploy, confira `/meu-acesso` para ver os quatro itens de acesso. Nenhuma key é gerada enquanto faltar o cargo ou a visibilidade dos canais.

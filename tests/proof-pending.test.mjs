@@ -31,7 +31,7 @@ test('novo print substitui somente pedido pendente e impede OCR antigo de sobres
   assert.ok(source.includes('visual_checked_at=NULL'));
   assert.ok(source.includes("WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='pending'"));
   assert.ok(source.includes('const created=await pool.query('));
-  assert.ok(source.includes('hasApprovedProof(pool,message.author.id,BUCKET)'));
+  assert.ok(source.includes('const existingAccess=await repairApprovedAccess(message.author.id);'));
   assert.ok(!source.includes('Aguarde um minuto para substituir'));
   assert.ok(!source.includes('if(created)await message.reply'));
 });

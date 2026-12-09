@@ -4,6 +4,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,getStockCounts} from './core.mjs';
 import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from './access.mjs';
+import {assignAndConfirmRole} from './role-recovery.mjs';
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel,warmLocalOCR} from './proof.mjs';
 import {decideVisualReview,reviewReply} from './auto-review.mjs';
 import {isDiscordId,parseVerificationId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from './manual-verification.mjs';
@@ -76,8 +77,18 @@ async function resolveDownloadChannel(guild,generationChannel){
 async function authorized(userId){
   if(!await hasApprovedProof(pool,userId,BUCKET))return false;
   const {guild,role,channel}=await accessContext();
-  const member=await guild.members.fetch(userId).catch(()=>null);
-  if(!member?.roles?.cache?.has(role.id))return false;
+  let member=await guild.members.fetch({user:userId,force:true}).catch(()=>null);
+  if(!member?.roles?.cache?.has(role.id)){
+    // Approval exists in Postgres but Discord role may have been removed.
+    // Repair role BEFORE refusing access to an approved user.
+    try{
+      await grantAccess(userId);
+      member=await guild.members.fetch({user:userId,force:true});
+    }catch(err){
+      console.warn('Não foi possível restaurar cargo de usuário aprovado:',err?.message||String(err));
+      return false;
+    }
+  }
   const download=await resolveDownloadChannel(guild,channel);
   return hasRequiredDiscordAccess({
     member,roleId:role.id,generationChannel:channel,downloadChannel:download,
@@ -86,7 +97,7 @@ async function authorized(userId){
 }
 async function accessDiagnostics(userId){
   const {guild,role,channel}=await accessContext();
-  const member=await guild.members.fetch(userId).catch(()=>null);
+  const member=await guild.members.fetch({user:userId,force:true}).catch(()=>null);
   const download=await resolveDownloadChannel(guild,channel);
   const hasRole=Boolean(member?.roles.cache.has(role.id));
   const canView=target=>Boolean(member&&target?.permissionsFor?.(member)?.has(PermissionFlagsBits.ViewChannel));
@@ -94,7 +105,7 @@ async function accessDiagnostics(userId){
   const approved=await hasApprovedProof(pool,userId,BUCKET);
   const allOK=approved&&hasRole&&genVisible&&downloadVisible;
   return {
-    allOK,
+    allOK,approved,hasRole,genVisible,downloadVisible,
     text:[
       '**Diagnóstico de acesso External FiveM**',
       (approved?'✅':'❌')+' Comprovante aprovado pela equipe no Supabase',
@@ -108,10 +119,42 @@ async function accessDiagnostics(userId){
 }
 async function grantAccess(userId){
   const {guild,role}=await accessContext();
-  const [bot,member]=await Promise.all([guild.members.fetchMe(),guild.members.fetch(userId)]);
-  if(!bot.permissions.has(PermissionFlagsBits.ManageRoles))throw Error('O bot precisa de Gerenciar Cargos.');
-  if(bot.roles.highest.comparePositionTo(role)<=0)throw Error('Coloque o cargo do bot acima do cargo de acesso.');
-  if(!member.roles.cache.has(role.id))await member.roles.add(role,'Comprovante aceito no sistema Collins.');
+  return assignAndConfirmRole({
+    guild,role,userId,manageRolesPermission:PermissionFlagsBits.ManageRoles,
+    reason:'Comprovante aceito no sistema Collins.'
+  });
+}
+async function repairApprovedAccess(userId){
+  if(!await hasApprovedProof(pool,userId,BUCKET))return {approved:false,status:'not_approved'};
+  try{
+    const assignment=await grantAccess(userId);
+    const diag=await accessDiagnostics(userId);
+    if(!diag.allOK)return {approved:true,status:'partial',assigned:assignment.added,report:diag.text};
+    return {approved:true,status:'ready',assigned:assignment.added};
+  }catch(err){
+    console.warn('Falha ao sincronizar cargo após aprovação:',err?.code||err?.message||String(err));
+    const reason=String(err?.message||'Verifique Gerenciar Cargos e a hierarquia do bot.').slice(0,220);
+    return {approved:true,status:'error',reason};
+  }
+}
+function approvedAccessReply(result){
+  if(result.status==='ready')
+    return '✅ Sua verificação foi aprovada e o cargo de acesso está confirmado. Use /meu-acesso para consultar os canais.';
+  if(result.status==='partial')
+    return '⚠️ Seu comprovante está aprovado, mas seu acesso ainda está incompleto.\n'+result.report+'\nAvise a equipe para corrigir as permissões dos canais.';
+  return '⚠️ Seu comprovante está aprovado no banco, mas o bot NÃO conseguiu atribuir ou confirmar o cargo. '+result.reason+
+    ' Avise a equipe. Nenhuma key será liberada sem o cargo.';
+}
+async function restoreApprovedRolesAfterRestart(){
+  const q=await pool.query(
+    "SELECT DISTINCT discord_user FROM keyfree_private.requests WHERE bucket=$1 AND status='approved' AND resolved_at IS NOT NULL ORDER BY discord_user LIMIT 100",
+    [BUCKET]
+  );
+  for(const {discord_user:userId} of q.rows){
+    const result=await repairApprovedAccess(userId);
+    if(result.status!=='ready')console.warn('Acesso aprovado não sincronizado:',userId,result.status,result.reason||'canais ou cargo incompletos');
+    else console.log('Cargo de usuário aprovado confirmado:',userId);
+  }
 }
 async function configureAccessChannels(){
   const {guild,role,channel}=await accessContext();
@@ -535,8 +578,8 @@ async function submitProof(i){
   const {guild}=await accessContext();
   if(i.guildId!==guild.id)return i.editReply('Use /liberar no servidor Collins Store.');
   if(i.channel?.name!=='liberar-acesso')return i.editReply('Envie seu print com /liberar em #liberar-acesso.');
-  if(await hasApprovedProof(pool,i.user.id,BUCKET))
-    return i.editReply('✅ Seu comprovante já foi aprovado. Use /meu-acesso para conferir o cargo e os canais.');
+  const existingAccess=await repairApprovedAccess(i.user.id);
+  if(existingAccess.approved)return i.editReply(approvedAccessReply(existingAccess));
   const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
   return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence,proof.review)]});
 }
@@ -547,6 +590,7 @@ client.once('ready',()=>{
     .catch(err=>console.warn('OCR local não inicializou:',err?.message||String(err)));
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
+    await restoreApprovedRolesAfterRestart().catch(e=>console.warn('Falha ao recuperar cargos aprovados na inicialização:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
     await cleanupOldBotMessages({deep:true}).catch(e=>console.warn('Falha ao limpar mensagens antigas:',e.message));
     // Reinícios do Render perdem timeouts antigos. A limpeza recorrente recupera
@@ -573,8 +617,8 @@ if(watchImages){
     try{
       const {guild}=await accessContext();
       if(message.guild.id!==guild.id)return;
-      if(await hasApprovedProof(pool,message.author.id,BUCKET))
-        return reply({content:'✅ Sua verificação já foi aprovada. Use /meu-acesso para conferir seu acesso.'});
+      const existingAccess=await repairApprovedAccess(message.author.id);
+      if(existingAccess.approved)return reply({content:approvedAccessReply(existingAccess)});
       const image=[...message.attachments.values()].find(a=>
         ['image/png','image/jpeg','image/webp'].includes((a.contentType||'').split(';')[0].toLowerCase())&&
         a.size<=5*1024*1024
@@ -639,8 +683,9 @@ client.on('interactionCreate',async i=>{
       return i.editReply('Acesso configurado para o cargo <@&'+ACCESS_ROLE_ID+'> em #gerar-key-free-external e #'+download+'.');
     }
     if(name==='meu-acesso'){
+      const result=await repairApprovedAccess(i.user.id);
       const report=await accessDiagnostics(i.user.id);
-      return i.editReply(report.text);
+      return i.editReply(report.text+(result.status==='error'?'\n⚠️ Erro ao restaurar o cargo: '+result.reason:''));
     }
     if(name==='corrigir-meu-acesso'){
       await configureAccessChannels();
