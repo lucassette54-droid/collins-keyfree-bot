@@ -181,7 +181,7 @@ async function ensurePanel(){
 function proofEmbed(id,evidence,review){
   const e=typeof evidence==='string'?{status:evidence}:evidence||{status:'unavailable'};
   const green=review?.status==='approved',red=review?.status==='rejected'&&e.status==='not_subscribed';
-  const inconclusive=review?.status==='rejected'&&!red;
+  const inconclusive=review?.status==='rejected'&&!red&&e.status!=='visual_match';
   const safe=text=>String(text||'').replace(/[@<>`]/g,' ').trim();
   const context=[];
   if(e.language&&e.language!=='indeterminado')context.push('**Idioma detectado:** '+safe(e.language).slice(0,30));
@@ -195,7 +195,7 @@ function proofEmbed(id,evidence,review){
   if(Number(e.review_passes)>1)context.push('**Tentativas de leitura:** '+Number(e.review_passes)+' modos de OCR.');
   return new EmbedBuilder()
     .setColor(green?0x22c55e:red?0xdc2626:0xf59e0b)
-    .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':red?'❌ INSCRIÇÃO NÃO IDENTIFICADA':inconclusive?'⚠️ OCR INCONCLUSIVO - REVISÃO MANUAL':'⏳ PROCESSANDO IMAGEM')
+    .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':red?'❌ INSCRIÇÃO NÃO IDENTIFICADA':inconclusive?'⚠️ OCR INCONCLUSIVO - REVISÃO MANUAL':review?.status==='rejected'?'⚠️ ERRO AO LIBERAR CARGO':'⏳ PROCESSANDO IMAGEM')
     .setDescription([
       '**Pedido #'+id+'**',visualStatusLabel(e.status),
       ...context,
@@ -387,12 +387,14 @@ async function manuallyApproveMessage(message,reviewerId){
   if(!attachment)throw Error('A mensagem precisa conter uma imagem PNG, JPG ou WebP de até 5 MB.');
   const userId=message.author.id,source=sourceFromMessage(message);
   let q=await pool.query(
-    "SELECT id FROM keyfree_private.requests "+
-    "WHERE discord_user=$1 AND bucket=$2 AND (visual_evidence->>'source_message_id'=$3 OR image_url=$4) "+
-    "ORDER BY created_at DESC,id DESC LIMIT 1",
-    [userId,BUCKET,message.id,attachment.url]
+    "SELECT id,image_url,visual_evidence FROM keyfree_private.requests "+
+    "WHERE discord_user=$1 AND bucket=$2 ORDER BY created_at DESC,id DESC LIMIT 20",
+    [userId,BUCKET]
   );
-  let requestId=q.rows[0]?.id;
+  // Signed Discord attachment URLs change over time. Compare immutable file paths.
+  const previous=q.rows.find(r=>r.visual_evidence?.source_message_id===message.id||
+    sameDiscordAttachment(r.image_url,attachment.url));
+  let requestId=previous?.id;
   if(!requestId){
     // The owner can verify even a photo sent while the watcher was offline.
     // Create a real stored proof, but do not run or bypass the authorization guard.
@@ -601,11 +603,15 @@ client.on('interactionCreate',async i=>{
       const userId=q.rows[0].discord_user;
       if(decision==='approved'){
         const approved=await approveStoredProof(id,i.user.id);
-        const channel=await proofChannelForGuild();
-        const original=await originalMessageForRequest({
-          discord_user:userId,image_url:q.rows[0].image_url,visual_evidence:q.rows[0].visual_evidence
-        },channel);
-        if(original)await markApprovedMessage(original,id,!approved.wasApproved);
+        try{
+          const channel=await proofChannelForGuild();
+          const original=await originalMessageForRequest({
+            discord_user:userId,image_url:q.rows[0].image_url,visual_evidence:q.rows[0].visual_evidence
+          },channel);
+          if(original)await markApprovedMessage(original,id,!approved.wasApproved);
+        }catch(err){
+          console.warn('Comprovante aprovado, mas a imagem não pôde ser marcada:',err?.message||String(err));
+        }
         try{
           const user=await client.users.fetch(userId);
           await user.send('✅ Seu print foi aprovado manualmente pela equipe Collins. Cargo liberado em #download e #gerar-key-free-external.');
