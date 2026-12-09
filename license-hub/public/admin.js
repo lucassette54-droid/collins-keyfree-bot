@@ -10,7 +10,7 @@ const P={
  freefire_external:{name:'Free Fire External',short:'FF External',letter:'X',css:'orange',nav:'nav-ff-external',tab:'tab-ff-external-count',url:'https://collins-licenses-freefire-external.onrender.com'}
 };
 const productIds=Object.keys(P);
-const $state={ready:false,view:'overview',product:'all',keys:Object.fromEntries(productIds.map(p=>[p,[]])),accounts:[],resets:[],activity:[],stats:{groups:[],pending:0},selected:new Set(),page:1,perPage:14,resetStatus:'pending',detail:null,account:null,busy:false};
+const $state={ready:false,view:'overview',product:'all',keys:Object.fromEntries(productIds.map(p=>[p,[]])),accounts:[],resets:[],activity:[],stats:{groups:[],pending:0},batches:[],legacyGroups:[],purge:null,selected:new Set(),page:1,perPage:14,resetStatus:'pending',detail:null,account:null,busy:false};
 const ICON_NS='http://www.w3.org/2000/svg';
 const getIcon=(id)=>{const svg=document.createElementNS(ICON_NS,'svg'),use=document.createElementNS(ICON_NS,'use');use.setAttribute('href','#i-'+id);svg.append(use);return svg;};
 const node=(tag,className,text)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=String(text);return e;};
@@ -66,11 +66,12 @@ function setView(view){
  $state.view=view;
  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('is-visible',v.id==='view-'+view));
  document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('is-active',b.dataset.view===view));
- const names={overview:'Visão geral',keys:'Licenças',accounts:'Usuários',resets:'Pedidos HWID',activity:'Histórico',tools:'Ferramentas'};
+ const names={overview:'Visão geral',keys:'Licenças',batches:'Lotes e validades',accounts:'Usuários',resets:'Pedidos HWID',activity:'Histórico',tools:'Ferramentas'};
  $('crumb-active').textContent=names[view]||'Visão geral';hideMobile();
  window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  if(view==='overview')renderOverview();
  if(view==='keys')renderKeys();
+ if(view==='batches')renderBatches();
  if(view==='accounts')renderAccounts();
  if(view==='resets')renderResets();
  if(view==='activity')renderActivity();
@@ -96,6 +97,7 @@ function updateSummary(){
  numberAnimation($('stat-total'),totals);numberAnimation($('stat-active'),valid);numberAnimation($('stat-bound'),accounts);numberAnimation($('stat-pending'),$state.stats.pending);
  $('nav-key-count').textContent=numeric(totals);$('nav-reset-count').textContent=numeric($state.stats.pending);
  $('tab-all-count').textContent=numeric(totals);
+ $('nav-batches').textContent=numeric($state.batches.length+$state.legacyGroups.length);
  for(const [p,d] of Object.entries(P)){const n=$state.keys[p]?.length||0;$(d.nav).textContent=numeric(n);$(d.tab).textContent=numeric(n);}
  $('updated-at').textContent='Atualizado às '+new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
 }
@@ -160,6 +162,7 @@ function stateBadge(st){
  return node('span','status-badge '+st,statusText[st]||st);
 }
 function renderKeys(){
+ $('purge-current-product').classList.toggle('hidden',$state.product==='all');
  const rows=filteredKeys(),maxPage=Math.max(1,Math.ceil(rows.length/$state.perPage));
  $state.page=Math.min($state.page,maxPage);
  const slice=rows.slice(($state.page-1)*$state.perPage,$state.page*$state.perPage),body=$('keys-body');body.replaceChildren();
@@ -379,13 +382,16 @@ async function loadAll(showToast=true){
  try{
   const jobs=[
    json('/api/admin/stats'),json('/api/admin/accounts'),json('/api/admin/activity'),json('/api/admin/resets?state=all'),
+   json('/api/admin/batches'),
    ...productIds.map(p=>json('/api/admin/licenses?product='+p))
   ];
   const results=await Promise.all(jobs);
   $state.stats=results[0];$state.accounts=results[1].accounts||[];$state.activity=results[2].events||[];$state.resets=results[3].requests||[];
-  productIds.forEach((p,i)=>{$state.keys[p]=(results[4+i].licenses||[]);});
+  $state.batches=results[4].batches||[];$state.legacyGroups=results[4].legacyGroups||[];
+  productIds.forEach((p,i)=>{$state.keys[p]=(results[5+i].licenses||[]);});
   if($state.view==='overview')renderOverview();
   else if($state.view==='keys')renderKeys();
+  else if($state.view==='batches')renderBatches();
   else if($state.view==='accounts')renderAccounts();
   else if($state.view==='resets')renderResets();
   else if($state.view==='activity')renderActivity();
@@ -439,7 +445,7 @@ function wire(){
  $('logout-side').addEventListener('click',logout);
  $('login-form').addEventListener('submit',handleLogin);
  $('toggle-token').addEventListener('click',()=>{$('login-token').type=$('login-token').type==='password'?'text':'password';});
- for(const id of ['hero-create','keys-create','empty-create'])$(id).addEventListener('click',()=>openCreate());
+ for(const id of ['hero-create','keys-create','empty-create','batches-create'])$(id).addEventListener('click',()=>openCreate());
  for(const id of ['hero-backup','tools-backup'])$(id).addEventListener('click',downloadBackup);
  $('tools-restore').addEventListener('click',()=>$('restore-file').click());
  $('restore-file').addEventListener('change',restoreBackup);
@@ -471,6 +477,12 @@ function wire(){
  $('bulk-action').addEventListener('change',updateFormBulk);
  $('bulk-apply').addEventListener('click',executeBulk);
  $('export-keys').addEventListener('click',()=>exportKeys(filteredKeys()));
+ $('purge-current-product').addEventListener('click',openProductPurge);
+ $('purge-download-backup').addEventListener('click',downloadBackup);
+ $('purge-ack').addEventListener('change',updatePurgeConfirmation);
+ $('purge-phrase').addEventListener('input',updatePurgeConfirmation);
+ $('purge-confirm').addEventListener('click',performProductPurge);
+ for(const id of ['search-batches','batch-product','batch-duration'])$(id).addEventListener(id==='search-batches'?'input':'change',renderBatches);
  for(const id of ['search-accounts','accounts-product','accounts-status'])$(id).addEventListener(id==='search-accounts'?'input':'change',renderAccounts);
  for(const id of ['search-activity','activity-product'])$(id).addEventListener(id==='search-activity'?'input':'change',renderActivity);
  $('reset-product').addEventListener('change',renderResets);
