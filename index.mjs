@@ -3,6 +3,7 @@ import pg from 'pg';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts} from './core.mjs';
+import {hasRequiredDiscordAccess,ACCESS_DENIED_MESSAGE} from './access.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
@@ -52,11 +53,22 @@ async function accessContext(){
   if(!role)throw Error('Cargo de acesso não encontrado: '+ACCESS_ROLE_ID);
   return {guild,role,channel};
 }
+async function resolveDownloadChannel(guild,generationChannel){
+  if(!generationChannel.parentId)return null;
+  const all=await guild.channels.fetch();
+  const matches=[...all.values()].filter(ch=>ch&&ch.id!==generationChannel.id&&
+    ch.parentId===generationChannel.parentId&&ch.name==='download'&&ch.isTextBased());
+  return matches.length===1?matches[0]:null;
+}
 async function authorized(userId){
-  if(userId===OWNER_ID)return true;
-  const {guild}=await accessContext();
+  const {guild,role,channel}=await accessContext();
   const member=await guild.members.fetch(userId).catch(()=>null);
-  return Boolean(member?.roles.cache.has(ACCESS_ROLE_ID));
+  if(!member?.roles?.cache?.has(role.id))return false;
+  const download=await resolveDownloadChannel(guild,channel);
+  return hasRequiredDiscordAccess({
+    member,roleId:role.id,generationChannel:channel,downloadChannel:download,
+    viewChannelPermission:PermissionFlagsBits.ViewChannel
+  });
 }
 async function grantAccess(userId){
   const {guild,role}=await accessContext();
@@ -68,10 +80,9 @@ async function grantAccess(userId){
 async function configureAccessChannels(){
   const {guild,role,channel}=await accessContext();
   if(!channel.parentId)throw Error('Coloque o canal de geração numa categoria com #download.');
-  const all=await guild.channels.fetch();
-  const downloads=[...all.values()].filter(ch=>ch&&ch.parentId===channel.parentId&&ch.name==='download'&&ch.isTextBased());
-  if(downloads.length!==1)throw Error('Não encontrei exatamente um #download na categoria do canal de geração.');
-  const bot=await guild.members.fetchMe(),targets=[channel,downloads[0]];
+  const download=await resolveDownloadChannel(guild,channel);
+  if(!download)throw Error('Não encontrei exatamente um #download na categoria do canal de geração.');
+  const bot=await guild.members.fetchMe(),targets=[channel,download];
   for(const target of targets)
     if(!target.permissionsFor(bot)?.has(PermissionFlagsBits.ManageChannels))
       throw Error('O bot precisa de Gerenciar Canais em #'+target.name);
@@ -80,8 +91,8 @@ async function configureAccessChannels(){
     await target.permissionOverwrites.edit(role,{ViewChannel:true,ReadMessageHistory:true},{reason:'Acesso External FiveM por cargo'});
     await target.permissionOverwrites.edit(bot,{ViewChannel:true,ReadMessageHistory:true,SendMessages:true},{reason:'Manter acesso do bot aos canais privados'});
   }
-  console.log('Cargo configurado para #'+channel.name+' e #'+downloads[0].name);
-  return downloads[0].name;
+  console.log('Cargo configurado para #'+channel.name+' e #'+download.name);
+  return download.name;
 }
 async function attachmentBytes(a,max,types){
   if(!a||a.size>max||!types.some(t=>(a.contentType||'').toLowerCase().startsWith(t)))
@@ -165,7 +176,7 @@ client.on('interactionCreate',async i=>{
     await i.deferReply({flags:MessageFlags.Ephemeral});
     try{
       if(!await authorized(i.user.id))
-        return i.editReply('Acesso não liberado. Envie o print com /liberar e aguarde a aprovação.');
+        return i.editReply(ACCESS_DENIED_MESSAGE);
       if(i.customId!==GENERATE_BUTTON_ID)
         return i.editReply('Painel antigo. Use o novo botão Gerar Key Free External.');
       return i.editReply(await deliver(i.user.id));
@@ -177,8 +188,8 @@ client.on('interactionCreate',async i=>{
     return i.reply({content:'Comando exclusivo do proprietário.',flags:MessageFlags.Ephemeral});
   if(name==='stock'&&i.guildId)
     return i.reply({content:'Use /stock no privado do bot.',flags:MessageFlags.Ephemeral});
-  if(['key','resgatar'].includes(name)&&i.guildId&&i.channelId!==GENERATE_CHANNEL_ID)
-    return i.reply({content:'Use esse comando no canal #gerar-key-free-external.',flags:MessageFlags.Ephemeral});
+  if(['key','resgatar'].includes(name)&&(!i.guildId||i.channelId!==GENERATE_CHANNEL_ID))
+    return i.reply({content:ACCESS_DENIED_MESSAGE,flags:MessageFlags.Ephemeral});
   await i.deferReply({flags:MessageFlags.Ephemeral});
   try{
     if(name==='stock'){
@@ -200,7 +211,7 @@ client.on('interactionCreate',async i=>{
     if(name==='liberar')return submitProof(i);
     if(name==='key'||name==='resgatar'){
       if(!await authorized(i.user.id))
-        return i.editReply('Seu acesso ainda não está liberado. Envie um print com /liberar.');
+        return i.editReply(ACCESS_DENIED_MESSAGE);
       if(name==='resgatar'){
         const active=await recover(pool,i.user.id,cipher);
         if(!active||active.bucket!==BUCKET)return i.editReply('Nenhuma key External FiveM ativa para recuperar.');

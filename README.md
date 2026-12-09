@@ -58,3 +58,25 @@ Configure no servidor Render, nunca no GitHub: DISCORD_TOKEN, DATABASE_URL e STO
 **Importante:** alterar o código no GitHub não garante que o serviço Discord em execução foi atualizado. Verifique a implantação no provedor que hospeda o bot. O Google Drive contém backup anterior, não sincronização automática desta atualização.
 
 Nunca envie tokens, senhas ou keys ao suporte em chats públicos. Recompensas por inscrição em canal podem violar políticas do YouTube; a moderação deve levar isso em conta.
+
+## Controle obrigatório dos dois canais e cargo
+
+A key External FiveM **só pode ser gerada/resgatada** quando o membro possui **ao mesmo tempo**:
+
+1. O cargo Discord ID `1580111447965569024`.
+2. Permissão efetiva `ViewChannel` no canal de geração ID `1569115456944738546`.
+3. Permissão efetiva `ViewChannel` no canal **#download**, localizado na mesma categoria do canal de geração.
+
+Caso qualquer condição falhe, o bot responde **ACESSO NEGADO** e não retira nenhuma key do estoque. A autorização é consultada **a cada clique e comando** (inclusive `/resgatar`), sem exceção automática para o proprietário. Comandos administrativos continuam limitados ao proprietário. `/key` e `/resgatar` só são aceitos no canal de geração, nunca em DM ou em outros canais.
+
+## Vínculo HWID ao computador no sistema External
+
+O banco Supabase usa `collins_private.accounts.device_hash` como hash SHA-256 do identificador de dispositivo e `accounts.license_id` com vínculo único de licença. A migração `migrations/20261209_external_fivem_hwid_guard.sql` adiciona:
+
+- Obrigatoriedade do SHA-256 do HWID ao registrar uma conta com licença `external` ou `fivem` marcada `EXTERNAL FIVEM`.
+- Bloqueio a trocas arbitrárias do `device_hash` ou da licença vinculada à conta.
+- Troca de PC apenas quando o banco já possui uma solicitação de reset aprovada e resolvida, com os hashes antigo e novo exatos.
+
+**Limite de integração:** O bot do Discord não conhece nem coleta o HWID de PCs. O aplicativo External deve enviar o HWID (ou seu hash) ao **servidor de autenticação** na primeira ativação, e o servidor precisa comparar o hash com `accounts.device_hash` **em todo login e validação de sessão**, rejeitando HWIDs divergentes. O código-fonte desse serviço está em outro repositório GitHub, indisponível à conexão atual. O bloqueio de alteração no banco é funcional, mas **não prova nem substitui a verificação em cada autenticação pelo backend**. O fingerprint pode ser falsificado em software; use a conferência de servidor como fonte de verdade. Não publique o HWID bruto, e não permita que um cliente escolha o HWID de outra pessoa sem prova adicional.
+
+*Não aplique uma mudança de licença aos clientes existentes sem testar o cliente External e a API de autenticação primeiro.*
