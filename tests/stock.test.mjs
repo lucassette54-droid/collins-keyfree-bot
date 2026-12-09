@@ -100,3 +100,41 @@ test('repetidas e inválidas não se misturam ao estoque',()=>{
   const good=key(9);
   assert.deepEqual(parseStockInput(good+'\n'+good+'\nINVALIDA\n'),{keys:[good],invalid:1,repeated:1});
 });
+
+
+test('nova key dura 1h e a próxima pode ser emitida 2h após a geração',async()=>{
+  const statements=[];
+  const db={
+    async query(sql,params=[]){
+      statements.push(sql);
+      if(sql.includes('FROM keyfree_private.claims c JOIN keyfree_private.stock'))return {rowCount:0,rows:[]};
+      if(sql.includes('SELECT s.license_id,s.cipher FROM keyfree_private.stock s'))
+        return {rowCount:1,rows:[{license_id:42,cipher:'cipher-value'}]};
+      if(sql.includes('UPDATE collins_private.licenses'))
+        return {rowCount:1,rows:[{expires_at:'2030-01-01T01:00:00Z'}]};
+      return {rowCount:1,rows:[]};
+    },
+    release(){}
+  };
+  const result=await claim({connect:async()=>db},'123456789012345678',{open:()=>key(2)},'external_fivem');
+  assert.equal(result.kind,'new');
+  assert.equal(result.bucket,'external_fivem');
+  assert.ok(statements.find(sql=>sql.includes("GREATEST(c.next_at,c.issued_at + interval '2 hours')")));
+  const insert=statements.find(sql=>sql.includes('INSERT INTO keyfree_private.claims'));
+  assert.ok(insert.includes("now()+interval '1 hour'"));
+  assert.ok(insert.includes("now()+interval '2 hours'"));
+  assert.ok(!insert.includes("now()+interval '3 hours'"));
+});
+
+test('painel mostra um botão e protege geração pelo cargo verificado',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes("const GENERATE_CHANNEL_ID='1569115456944738546'"));
+  assert.ok(source.includes("const ACCESS_ROLE_ID='1580111447965569024'"));
+  assert.ok(source.includes("setLabel('Gerar Key Free External')"));
+  assert.ok(source.includes("if(!await authorized(i.user.id))"));
+  assert.ok(source.includes("await grantAccess(userId)"));
+  assert.ok(source.includes("await target.permissionOverwrites.edit(role,{ViewChannel:true,ReadMessageHistory:true}"));
+  assert.ok(source.includes('A próxima estará disponível às 16h'));
+  assert.ok(!source.includes('setLabel(c.label)'));
+});
