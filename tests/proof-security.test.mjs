@@ -45,3 +45,8 @@ test('não confunde arquivos falsos com JPEG ou WebP válidos',()=>{
   assert.equal(inspectProofImage(Buffer.from('RIFFxxx---WEBP000'),'image/webp').image_valid,false);
   assert.equal(inspectProofImage(Buffer.from([255,216,255,217]),'image/jpeg').image_valid,false);
 });
+
+test('palavra genérica isolada não confirma ambiente YouTube',()=>{
+  assert.equal(describeOCRContext('@CollinsStore-t1r Inscrito vídeos').youtube_context,'unconfirmed');
+  assert.equal(describeOCRContext('Pesquisar Shorts @CollinsStore-t1r Inscrito').youtube_context,'confirmed');
+});
