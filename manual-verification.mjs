@@ -2,6 +2,13 @@
 export function isDiscordId(value){
   return typeof value==='string'&&/^[0-9]{15,21}$/.test(value);
 }
+export function parseVerificationId(value){
+  const id=String(value||'').trim().replace(/^#/, '');
+  // IDs shorter than Discord snowflakes are request numbers from Supabase.
+  if(/^[1-9][0-9]{0,13}$/.test(id))return {kind:'request',value:id};
+  if(isDiscordId(id))return {kind:'discord',value:id};
+  throw Error('Use o número do pedido (ex.: 16) ou o ID de usuário/mensagem do Discord.');
+}
 export function proofAttachment(message){
   const attachments=message?.attachments;
   if(!attachments||typeof attachments.values!=='function')return null;
