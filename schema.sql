@@ -76,6 +76,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS keyfree_one_pending
   ON keyfree_private.requests(discord_user) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS keyfree_requests_bucket_status
   ON keyfree_private.requests(bucket,status);
+-- Exact- and metadata-normalized duplicate lookups by different Discord accounts.
+-- These are non-unique indexes: the same author can resubmit their own screenshot.
+CREATE INDEX IF NOT EXISTS keyfree_requests_proof_hash_lookup
+  ON keyfree_private.requests(bucket,proof_hash);
+CREATE INDEX IF NOT EXISTS keyfree_requests_image_payload_lookup
+  ON keyfree_private.requests(bucket,(visual_evidence->>'image_content_hash'));
+CREATE INDEX IF NOT EXISTS keyfree_requests_ocr_signature_lookup
+  ON keyfree_private.requests(bucket,(visual_evidence->>'ocr_fingerprint'));
 ALTER TABLE keyfree_private.stock ENABLE ROW LEVEL SECURITY;
 ALTER TABLE keyfree_private.claims ENABLE ROW LEVEL SECURITY;
 ALTER TABLE keyfree_private.requests ENABLE ROW LEVEL SECURITY;
