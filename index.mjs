@@ -2,7 +2,7 @@ import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,REST,Routes,Em
 import pg from 'pg';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import {OWNER_ID,CHANNEL_ID,parseKeys,cipherTools,addStock,claim,recover} from './core.mjs';
+import {OWNER_ID,CHANNEL_ID,parseStockInput,cipherTools,addStock,claim,recover} from './core.mjs';
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,OPENAI_API_KEY,OPENAI_VISION_MODEL='gpt-4.1-mini'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY) throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY no ambiente.');
 const cipher=cipherTools(STOCK_ENCRYPTION_KEY),pool=new pg.Pool({connectionString:DATABASE_URL,ssl:{rejectUnauthorized:true},max:5});
@@ -26,7 +26,7 @@ async function analyse(a,bytes){
 }
 async function deliver(userId,existing=null){
  const result=existing||await claim(pool,userId,cipher);if(result.kind==='empty')return 'Estoque vazio. Tente novamente mais tarde.';if(result.kind==='cooldown')return `Você poderá solicitar outra key <t:${Math.floor(new Date(result.nextAt).getTime()/1000)}:R>.`;
- const u=await client.users.fetch(userId);try{await u.send(`Sua key Collins External: \`${result.key}\`\nValidade: até <t:${Math.floor(new Date(result.expiresAt).getTime()/1000)}:F>.`);return 'Key enviada no privado.';}catch{return `Não consegui enviar DM. Sua key (visível apenas para você): \`${result.key}\`\nValidade: <t:${Math.floor(new Date(result.expiresAt).getTime()/1000)}:F>.`;}
+ try{const u=await client.users.fetch(userId);await u.send(`Sua key Collins External: \`${result.key}\`\nValidade: até <t:${Math.floor(new Date(result.expiresAt).getTime()/1000)}:F>.`);return 'Key enviada no privado.';}catch{return 'Entrega manual necessária: DM bloqueada. A key ficou reservada; libere mensagens privadas e tente /resgatar, ou procure a equipe.';}
 }
 async function ensureButtonPanel(){
  const db=await pool.connect();
@@ -53,7 +53,7 @@ client.on('interactionCreate',async i=>{
    const approved=await pool.query("SELECT id FROM keyfree_private.requests WHERE discord_user=$1 AND status='approved' AND resolved_at>now()-interval '15 minutes' ORDER BY id DESC LIMIT 1",[i.user.id]);
    if(!approved.rowCount)return i.editReply('Envie seu print com /key no canal <#'+CHANNEL_ID+'> e aguarde a aprovação.');
    const message=await deliver(i.user.id);
-   if(message.startsWith('Key enviada')||message.startsWith('Não consegui'))await pool.query("UPDATE keyfree_private.requests SET status='consumed' WHERE id=$1 AND status='approved'",[approved.rows[0].id]);
+   if(message.startsWith('Key enviada'))await pool.query("UPDATE keyfree_private.requests SET status='consumed' WHERE id=$1 AND status='approved'",[approved.rows[0].id]);
    return i.editReply(message);
   }catch(e){console.error('Falha no botão:',e.code||e.message);return i.editReply('Não foi possível gerar sua key. Tente novamente.');}
  }
@@ -63,7 +63,7 @@ client.on('interactionCreate',async i=>{
  if(['key','resgatar'].includes(name)&&i.channelId!==CHANNEL_ID)return i.reply({content:'Use este comando no canal configurado.',flags:MessageFlags.Ephemeral});
  await i.deferReply({flags:MessageFlags.Ephemeral});
  try{
-  if(name==='stock'){const f=i.options.getAttachment('arquivo'),text=i.options.getString('keys');if(Boolean(f)===Boolean(text))throw Error('Informe um arquivo TXT ou as keys em texto.');const value=f?(await attachmentBytes(f,256000,['text/plain','application/octet-stream'])).toString('utf8'):text;const result=await addStock(pool,parseKeys(value),cipher);return i.editReply(`Estoque: ${result.added} adicionadas; ${result.rejected} rejeitadas ou repetidas.`);}
+  if(name==='stock'){const f=i.options.getAttachment('arquivo'),text=i.options.getString('keys');if(Boolean(f)===Boolean(text))throw Error('Informe um arquivo TXT ou as keys em texto.');const value=f?(await attachmentBytes(f,256000,['text/plain','application/octet-stream'])).toString('utf8'):text;const parsed=parseStockInput(value);const result=await addStock(pool,parsed.keys,cipher);return i.editReply(`Estoque: ${result.added} adicionadas. Rejeitadas: ${result.unknown} não cadastradas, ${result.assigned} já vinculadas, ${result.unavailable} revogadas/incompatíveis, ${result.alreadyStocked} já no estoque, ${parsed.repeated} repetidas no envio, ${parsed.invalid} em formato inválido.`);}
   if(name==='painel'){const channel=await client.channels.fetch(CHANNEL_ID);if(!channel?.isTextBased())throw Error('Canal não encontrado.');await channel.send({embeds:[new EmbedBuilder().setTitle('COLLINS EXTERNAL • KEY FREE').setDescription('Use `/key` e envie um print para solicitar uma key. Após o vencimento, aguarde 2 horas para uma nova solicitação.').setColor(0xdd2037)]});return i.editReply('Painel enviado.');}
   if(name==='key') {
    const limits=await pool.query("SELECT GREATEST(next_at,expires_at + interval '2 hours') AS next_at,expires_at FROM keyfree_private.claims WHERE discord_user=$1",[i.user.id]);
@@ -72,16 +72,20 @@ client.on('interactionCreate',async i=>{
    const a=i.options.getAttachment('print');const proof=await attachmentBytes(a,5*1024*1024,['image/png','image/jpeg','image/webp']);const proofHash=crypto.createHash('sha256').update(proof).digest('hex');
    const inserted=await pool.query("INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id",[i.user.id,a.url,proofHash]);
    if(!inserted.rowCount)return i.editReply('Print já utilizado ou pedido aguardando análise.');
-   const id=inserted.rows[0].id;let result='review';try{result=await analyse(a,proof);}catch{result='review';}
-   if(result==='review')return i.editReply(`Pedido #${id} aguardando revisão manual.`);
-   const updated=await pool.query("UPDATE keyfree_private.requests SET status=$1,resolved_at=now() WHERE id=$2 AND status='pending' RETURNING id",[result,id]);
-   if(!updated.rowCount)return i.editReply(`Pedido #${id} já foi revisado.`);
-   if(result==='rejected')return i.editReply('Print recusado. Envie um print claro ou solicite revisão ao administrador.');
-   return i.editReply('Pedido aprovado. Use o botão Gerar key no canal <#'+BUTTON_CHANNEL_ID+'> em até 15 minutos.');
+   const id=inserted.rows[0].id;
+   return i.editReply(`Pedido #${id} recebido. Aguarde a conferência do print pela equipe.`);
   }
-  if(name==='resgatar'){const active=await recover(pool,i.user.id,cipher);if(active)return i.editReply(await deliver(i.user.id,active));const ok=await pool.query("SELECT id FROM keyfree_private.requests WHERE discord_user=$1 AND status='approved' AND resolved_at>now()-interval '15 minutes' ORDER BY id DESC LIMIT 1",[i.user.id]);if(!ok.rowCount)return i.editReply('Nenhum pedido aprovado disponível.');const message=await deliver(i.user.id);if(message.startsWith('Key enviada')||message.startsWith('Não consegui'))await pool.query("UPDATE keyfree_private.requests SET status='consumed' WHERE id=$1",[ok.rows[0].id]);return i.editReply(message);}
+
+  if(name==='resgatar'){const active=await recover(pool,i.user.id,cipher);if(active)return i.editReply(await deliver(i.user.id,active));const ok=await pool.query("SELECT id FROM keyfree_private.requests WHERE discord_user=$1 AND status='approved' AND resolved_at>now()-interval '15 minutes' ORDER BY id DESC LIMIT 1",[i.user.id]);if(!ok.rowCount)return i.editReply('Nenhum pedido aprovado disponível.');const message=await deliver(i.user.id);if(message.startsWith('Key enviada'))await pool.query("UPDATE keyfree_private.requests SET status='consumed' WHERE id=$1",[ok.rows[0].id]);return i.editReply(message);}
   if(name==='pendentes'){const p=await pool.query("SELECT id,discord_user,image_url FROM keyfree_private.requests WHERE status='pending' ORDER BY id LIMIT 3");return i.editReply(p.rowCount?p.rows.map(x=>`#${x.id} • usuário ${x.discord_user} • ${x.image_url}`).join('\n'):'Nenhum pedido pendente.');}
-  if(name==='revisar'){const id=i.options.getString('id'),decision=i.options.getString('decisao');if(!/^\d{1,15}$/.test(id)||!['approved','rejected'].includes(decision))throw Error('Pedido inválido.');const r=await pool.query("UPDATE keyfree_private.requests SET status=$1,resolved_at=now() WHERE id=$2 AND status='pending' RETURNING discord_user",[decision,id]);if(!r.rowCount)throw Error('Pedido não encontrado ou já revisado.');const u=await client.users.fetch(r.rows[0].discord_user);try{await u.send(decision==='approved'?`Seu pedido #${id} foi aprovado. Use o botão Gerar key no canal <#${BUTTON_CHANNEL_ID}> em até 15 minutos.`:`Seu pedido #${id} foi recusado.`);}catch{}return i.editReply(`Pedido #${id}: ${decision==='approved'?'aprovado':'recusado'}.`);}
+  if(name==='revisar'){const id=i.options.getString('id'),decision=i.options.getString('decisao');if(!/^\d{1,15}$/.test(id)||!['approved','rejected'].includes(decision))throw Error('Pedido inválido.');const r=await pool.query("UPDATE keyfree_private.requests SET status=$1,resolved_at=now() WHERE id=$2 AND status='pending' RETURNING discord_user",[decision,id]);if(!r.rowCount)throw Error('Pedido não encontrado ou já revisado.');const userId=r.rows[0].discord_user;
+   if(decision==='rejected'){
+     try{const u=await client.users.fetch(userId);await u.send(`Seu pedido #${id} foi recusado.`);}catch{}
+     return i.editReply(`Pedido #${id}: recusado.`);
+   }
+   const status=await deliver(userId);
+   if(status.startsWith('Key enviada'))await pool.query("UPDATE keyfree_private.requests SET status='consumed' WHERE id=$1 AND status='approved'",[id]);
+   return i.editReply(`Pedido #${id}: aprovado. ${status}`);}
  }catch(e){console.error('Falha ao processar comando:',e.code||'erro');await i.editReply('Não foi possível concluir. Confira os dados e tente novamente.');}
 });
 http.createServer((req,res)=>{res.writeHead(req.url==='/health'?200:404,{'content-type':'application/json'});res.end(JSON.stringify({ok:req.url==='/health'}));}).listen(Number(process.env.PORT||3000),'0.0.0.0');
