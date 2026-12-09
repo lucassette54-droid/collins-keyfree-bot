@@ -82,8 +82,10 @@ export function describeOCRContext(text){
   const input=' '+norm(text)+' ';
   const tokens=['youtube','shorts','pesquisar','inscricoes','pagina inicial','inicio','videos','seu canal','youtube music'];
   const n=tokens.filter(t=>input.includes(' '+t+' ')).length;
+  // A generic word like "Vídeos" alone is not evidence of the YouTube UI.
+  const hasYoutubeBrand=input.includes(' youtube ')||input.includes(' youtube music ');
   return {
-    youtube_context:n>0?'confirmed':'unconfirmed',
+    youtube_context:hasYoutubeBrand||n>=2?'confirmed':'unconfirmed',
     ocr_context_signals:n,
     ocr_fingerprint:input.length>=67?digest([input]):''
   };
