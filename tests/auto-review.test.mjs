@@ -56,3 +56,18 @@ test('bot revisa prints existentes e novos e nunca concede key diretamente no OC
   assert.ok(source.includes("status IN ('pending','rejected')"));
   assert.ok(!source.includes('await deliver(userId)')||source.includes('async function deliver(userId'));
 });
+
+test('OCR 66% só libera se realmente encontrou identificador e botão, não só o nome',()=>{
+  assert.equal(decideVisualReview(evidence({confidence:0.66})).status,'approved');
+  assert.equal(decideVisualReview(evidence({confidence:0.66,button_text:''})).status,'rejected');
+  assert.equal(decideVisualReview(evidence({confidence:0.66,channel_identity:'weak_or_missing'})).status,'rejected');
+  assert.equal(decideVisualReview(evidence({confidence:0.66,channel_identity:'ocr_handle_variant'})).status,'approved');
+});
+test('bot tenta reavaliar somente recusas automáticas inconclusivas recentes',async()=>{
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes('async function retryRecentOcrFailures(){'));
+  assert.ok(source.includes("visual_check IN ('uncertain','unavailable')"));
+  assert.ok(source.includes("visual_evidence->>'auto_review'='true'"));
+  assert.ok(source.includes("COALESCE(visual_evidence->>'ocr_revision','')<>'sparse_v2'"));
+  assert.ok(source.includes('await retryRecentOcrFailures()'));
+});

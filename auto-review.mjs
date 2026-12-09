@@ -3,11 +3,11 @@
 export function decideVisualReview(evidence){
   const e=evidence||{};
   const strong=e.status==='visual_match'&&e.state==='subscribed'&&
-    e.channel_identity==='exact_handle'&&Number(e.confidence)>=0.80&&
+    ['exact_handle','ocr_handle_variant'].includes(e.channel_identity)&&Number(e.confidence)>=0.65&&
     Boolean(String(e.button_text||'').trim())&&e.altered_or_ambiguous!==true;
   if(strong)return {
     status:'approved',
-    reason:'Print visualmente compatível: @handle reconhecido e botão de inscrição ativa com leitura nítida. Não é verificação oficial da inscrição.'
+    reason:'O OCR identificou o @handle e um botão de inscrição ativa na imagem. Isso NÃO comprova inscrição real no YouTube.'
   };
   if(e.status==='not_subscribed')return {
     status:'rejected',
@@ -19,7 +19,7 @@ export function decideVisualReview(evidence){
   };
   return {
     status:'rejected',
-    reason:'O OCR não conseguiu identificar com segurança o @handle oficial e o botão Inscrito. Envie um print mais nítido e completo.'
+    reason:'Não foi possível reconhecer os dois elementos: @handle do canal e botão Inscrito. Envie uma captura que mostre o cabeçalho do canal e o botão ao mesmo tempo.'
   };
 }
 export function reviewReply(id,review){
