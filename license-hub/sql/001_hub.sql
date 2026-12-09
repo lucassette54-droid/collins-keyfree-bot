@@ -42,7 +42,21 @@ CREATE TABLE IF NOT EXISTS collins_hub_private.audit (
  created_at timestamptz NOT NULL DEFAULT now(),
  details jsonb NOT NULL DEFAULT '{}'::jsonb
 );
-REVOKE ALL ON SCHEMA collins_hub_private FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON ALL TABLES IN SCHEMA collins_hub_private FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA collins_hub_private FROM PUBLIC, anon, authenticated;
+-- Postgres on Render does not define Supabase-specific anon/authenticated roles.
+-- Revoke PUBLIC unconditionally; revoke provider-specific roles only if present.
+REVOKE ALL ON SCHEMA collins_hub_private FROM PUBLIC;
+REVOKE ALL ON ALL TABLES IN SCHEMA collins_hub_private FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA collins_hub_private FROM PUBLIC;
+DO $privileges$
+DECLARE application_role text;
+BEGIN
+  FOREACH application_role IN ARRAY ARRAY['anon','authenticated'] LOOP
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=application_role) THEN
+      EXECUTE format('REVOKE ALL ON SCHEMA collins_hub_private FROM %I', application_role);
+      EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA collins_hub_private FROM %I', application_role);
+      EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA collins_hub_private FROM %I', application_role);
+    END IF;
+  END LOOP;
+END
+$privileges$;
 -- Only the backend Postgres connection may access these private tables.
