@@ -42,3 +42,13 @@ Esta migração é **aditiva** e cria `collins_hub_private` vazia. Ela **não mi
 ## Testes
 
 `npm test` com Node >=22. O pacote não leva dependências instaladas. O `package-lock.json` fixa a versão do driver Postgres.
+
+## Produtos novos e clientes Windows (dezembro 2026)
+
+- `fivem_external`: FiveM External Free (produto preexistente, sem alterar keys antigas).
+- `fivem_paid`: FiveM Pago, cliente Windows de `FiveMExternal.zip`, hospedado em `collins-licenses-fivem-paid.onrender.com`.
+- `freefire_external`: Free Fire External, cliente Windows de `src-external-organizado (1).zip`, hospedado em `collins-licenses-freefire-external.onrender.com`.
+
+As duas novas categorias têm escopos próprios no banco e `AUTH_SECRET` independente. Todos usam `/v1/login`, `/v1/register`, `/v1/validate`, `/v1/session/verify` e `/v1/device-reset-requests` (os últimos dois para compatibilidade com o cliente C++ WinHTTP). O produto é definido no ambiente Render, nunca confiado no corpo da requisição.
+
+**Importante:** os dois ZIPs originais são projetos C++ para Windows, não serviços Node.js. A API de login roda no Node.js do Render. É preciso recompilar os clientes C++ modificados no Windows; executáveis antigos nos ZIPs ainda apontam ao domínio anterior. Não comite os projetos completos, executáveis e arquivos de build no repositório GitHub público.

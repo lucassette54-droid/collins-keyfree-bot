@@ -2,7 +2,7 @@
 CREATE SCHEMA IF NOT EXISTS collins_hub_private;
 CREATE TABLE IF NOT EXISTS collins_hub_private.keys (
  id bigserial PRIMARY KEY,
- product text NOT NULL CHECK (product IN ('roblox_remote','freefire','fivem_internal','fivem_external')),
+ product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid')),
  key_hash text NOT NULL UNIQUE CHECK (key_hash ~ '^[a-f0-9]{64}$'),
  key_ciphertext text NOT NULL,
  label text NOT NULL DEFAULT '',
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS collins_hub_private.keys (
 CREATE INDEX IF NOT EXISTS hub_keys_product_created ON collins_hub_private.keys(product,created_at DESC);
 CREATE TABLE IF NOT EXISTS collins_hub_private.accounts (
  id bigserial PRIMARY KEY,
- product text NOT NULL CHECK (product IN ('roblox_remote','freefire','fivem_internal','fivem_external')),
+ product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid')),
  key_id bigint NOT NULL UNIQUE REFERENCES collins_hub_private.keys(id) ON DELETE RESTRICT,
  username text NOT NULL,
  password_hash text NOT NULL,
@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS collins_hub_private.accounts (
  UNIQUE(product,username)
 );
 CREATE INDEX IF NOT EXISTS hub_accounts_product ON collins_hub_private.accounts(product);
+-- Add two products without dropping existing keys/accounts.
+ALTER TABLE collins_hub_private.keys DROP CONSTRAINT IF EXISTS keys_product_check;
+ALTER TABLE collins_hub_private.keys ADD CONSTRAINT keys_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid'));
+ALTER TABLE collins_hub_private.accounts DROP CONSTRAINT IF EXISTS accounts_product_check;
+ALTER TABLE collins_hub_private.accounts ADD CONSTRAINT accounts_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid'));
+
 CREATE TABLE IF NOT EXISTS collins_hub_private.reset_requests (
  id bigserial PRIMARY KEY,
  account_id bigint NOT NULL REFERENCES collins_hub_private.accounts(id) ON DELETE CASCADE,
