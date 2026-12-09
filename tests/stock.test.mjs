@@ -140,7 +140,7 @@ test('painel mostra um botão e protege geração pelo cargo verificado',async()
 });
 
 
-test('reimportar uma key vencida e fora do cooldown devolve ao estoque com mesma licença',async()=>{
+test('reimportar key vencida devolve ao estoque mesmo se usuário está no cooldown',async()=>{
   const k=key(42),queries=[];
   const db={
     async query(sql,params=[]){
@@ -149,7 +149,7 @@ test('reimportar uma key vencida e fora do cooldown devolve ao estoque com mesma
         return {rowCount:1,rows:[{
           id:42,product:'external',label:'',revoked_at:null,assigned:false,
           stocked:true,issued_to:'123456789012345678',license_expired:true,
-          active_or_cooling_claim:false
+          active_claim:false
         }]};
       if(sql.startsWith('UPDATE keyfree_private.stock s'))
         return {rowCount:1,rows:[{license_id:42}]};
@@ -166,18 +166,23 @@ test('reimportar uma key vencida e fora do cooldown devolve ao estoque com mesma
   assert.equal(queries.at(-1).sql,'COMMIT');
   const update=queries.find(x=>x.sql.startsWith('UPDATE keyfree_private.stock s'));
   assert.match(update.sql,/issued_to=NULL,issued_at=NULL/);
-  assert.match(update.sql,/c.next_at>now\(\)/);
+  assert.match(update.sql,/c.expires_at>now\(\)/);
+  assert.doesNotMatch(update.sql,/c.next_at/);
+  const lookup=queries.find(x=>x.sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'));
+  assert.match(lookup.sql,/c.expires_at>now\(\)/);
+  assert.doesNotMatch(lookup.sql,/c.next_at/);
+  assert.equal(queries.some(x=>x.sql.startsWith('UPDATE keyfree_private.claims')),false);
   assert.match(update.sql,/NOT EXISTS\(SELECT 1 FROM collins_private.accounts/);
   assert.match(update.sql,/expires_at<=now\(\)/);
   assert.deepEqual(update.params,[42,'secret:'+k]);
   assert.ok(queries.some(x=>x.sql.includes('SET expires_at=NULL WHERE id=$1')));
 });
 
-test('key ativa ou ainda em cooldown não volta ao estoque',async()=>{
+test('key ainda válida ou com claim ativo não volta ao estoque',async()=>{
   for(const license of [
-    {stocked:true,issued_to:'123456789012345678',license_expired:false,active_or_cooling_claim:false},
-    {stocked:true,issued_to:'123456789012345678',license_expired:true,active_or_cooling_claim:true},
-    {stocked:true,issued_to:null,license_expired:true,active_or_cooling_claim:true}
+    {stocked:true,issued_to:'123456789012345678',license_expired:false,active_claim:false},
+    {stocked:true,issued_to:'123456789012345678',license_expired:true,active_claim:true},
+    {stocked:true,issued_to:null,license_expired:true,active_claim:true}
   ]){
     const statements=[];
     const db={async query(sql){
@@ -209,11 +214,42 @@ test('key vencida sem registro anterior de stock não é ressuscitada e falha de
     failed.push(sql);
     if(sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'))
       return {rowCount:1,rows:[{id:9,product:'external',revoked_at:null,assigned:false,
-        license_expired:true,stocked:true,issued_to:'123456789012345678',active_or_cooling_claim:false}]};
+        license_expired:true,stocked:true,issued_to:'123456789012345678',active_claim:false}]};
     if(sql.startsWith('UPDATE keyfree_private.stock s'))return {rowCount:1,rows:[]};
     if(sql.startsWith('UPDATE collins_private.licenses'))return {rowCount:0,rows:[]};
     return {rowCount:0,rows:[]};
   },release(){}};
   await assert.rejects(addStock({connect:async()=>db2},[key(9)],{seal:()=>''}),/transação cancelada/);
   assert.equal(failed.at(-1),'ROLLBACK');
+});
+
+
+test('reposição de key vencida não reinicia o cooldown do usuário original',async()=>{
+  const statements=[];
+  let userNextAt='2026-12-09T10:57:00Z'; // previous owner may still be in cooldown
+  const db={
+    async query(sql,params=[]){
+      statements.push({sql,params});
+      if(sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'))
+        return {rowCount:1,rows:[{
+          id:42,product:'external',revoked_at:null,assigned:false,
+          stocked:true,issued_to:'123456789012345678',license_expired:true,
+          active_claim:false // one-hour claim has expired, next_at may still be future
+        }]};
+      if(sql.startsWith('UPDATE keyfree_private.stock s'))return {rowCount:1,rows:[{license_id:42}]};
+      if(sql.startsWith('UPDATE collins_private.licenses'))return {rowCount:1,rows:[{id:42}]};
+      return {rowCount:0,rows:[]};
+    },release(){}
+  };
+  const result=await addStock({connect:async()=>db},[key(42)],{seal:k=>'sealed-'+k},'external_fivem');
+  assert.equal(result.restored,1);
+  assert.equal(statements.at(-1).sql,'COMMIT');
+  const q=statements.map(s=>s.sql).join('\n');
+  assert.doesNotMatch(q,/UPDATE keyfree_private\.claims/);
+  assert.doesNotMatch(q,/c\.next_at>now\(\)/);
+  assert.match(q,/c\.expires_at>now\(\)/);
+  assert.equal(userNextAt,'2026-12-09T10:57:00Z');
+  // Claim cooldown enforcement remains independent of reimport.
+  assert.match((await (await import('node:fs/promises')).readFile(new URL('../core.mjs',import.meta.url),'utf8')),
+    /GREATEST\(c.next_at,c.issued_at \+ interval '2 hours'\)/);
 });

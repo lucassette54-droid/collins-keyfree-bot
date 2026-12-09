@@ -53,8 +53,10 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
         EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=l.id) AS assigned,
         EXISTS(SELECT 1 FROM keyfree_private.stock s WHERE s.license_id=l.id) AS stocked,
         (SELECT s.issued_to FROM keyfree_private.stock s WHERE s.license_id=l.id) AS issued_to,
+        -- Only an unexpired key claim prevents return to stock.
+        -- The user's next_at cooldown is independent and must stay in claims.
         EXISTS(SELECT 1 FROM keyfree_private.claims c WHERE c.license_id=l.id
-          AND (c.expires_at>now() OR c.next_at>now())) AS active_or_cooling_claim
+          AND c.expires_at>now()) AS active_claim
         FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l`,[keyHash(key)]);
       if(!r.rowCount){result.unknown++;continue;}
       const lic=r.rows[0];
@@ -64,10 +66,10 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
       if(!bucket){result.incompatibleOther++;continue;}
       if(expectedBucket&&bucket!==expectedBucket){result.wrongCategory++;continue;}
       if(lic.stocked){
-        // Return an expired previously imported key to the stock only when no
-        // account owns it and every claim has passed its two-hour cooldown.
-        // Merely resending a still-active key never grants another user access.
-        if(lic.active_or_cooling_claim || (lic.issued_to && !lic.license_expired)){
+        // Reimport immediately once the one-hour license expires.
+        // The previous holder's two-hour next_at cooldown remains untouched.
+        // Never recycle active or account-bound licenses.
+        if(lic.active_claim || (lic.issued_to && !lic.license_expired)){
           result.cooling++;continue;
         }
         if(!lic.license_expired){result.alreadyStocked++;continue;}
@@ -78,7 +80,7 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
               AND l.revoked_at IS NULL AND l.expires_at<=now())
             AND NOT EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=s.license_id)
             AND NOT EXISTS(SELECT 1 FROM keyfree_private.claims c WHERE c.license_id=s.license_id
-              AND (c.expires_at>now() OR c.next_at>now()))
+              AND c.expires_at>now())
           RETURNING license_id`,[lic.id,cipher.seal(key)]);
         if(!restored.rowCount){result.cooling++;continue;}
         const expiry=await db.query(`UPDATE collins_private.licenses
