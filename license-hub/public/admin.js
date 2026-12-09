@@ -30,6 +30,34 @@ function manage(product,k){const box=$('edit-dialog');box?.classList.add('open')
 async function removeUnused(product){if(prompt('Digite '+labels[product]+' para excluir as keys NÃO VINCULADAS:')!==labels[product])return;const rows=state[product].filter(x=>!x.username);let done=0;for(const k of rows){try{await change(product,k.id,'delete');done++;}catch(e){message('Excluídas '+done+'; '+e.message,true);return;}}message(done+' keys não vinculadas removidas de '+labels[product]);}
 async function refreshResets(){const el=$('resets');if(!el)return;let host=$('reset-list');if(!host){host=document.createElement('div');host.id='reset-list';el.append(host);}host.replaceChildren();try{const items=(await request('/api/admin/resets')).requests;if(!items.length){host.textContent='Nenhum pedido pendente.';return;}for(const r of items){const card=document.createElement('div');card.className='filters';const label=document.createElement('span');label.textContent=`#${r.id} · ${labels[r.product]} · ${r.username} · ${fmt(r.created_at)}`;card.append(label);for(const [action,text] of [['approved','Aprovar'],['rejected','Recusar']])card.append(btn(text,async()=>{if(!confirm(text+' reset HWID?'))return;try{await request('/api/admin/reset','POST',{id:r.id,state:action});await refresh();}catch(e){message(e.message,true);}}));host.append(card);}}catch(e){host.textContent=e.message;}}
 async function login(){try{await request('/api/admin/session','POST',{token:$('token').value});$('token').value='';ready=true;$('auth').classList.add('hidden');message('Conectado.');await refresh();}catch(e){message(e.message,true);}}
+async function downloadFullBackup(){
+ if(!ready)return message('Entre no painel antes de baixar o backup.',true);
+ try{
+  const res=await fetch('/api/admin/backup',{credentials:'same-origin',cache:'no-store'});
+  if(!res.ok){const e=await res.json().catch(()=>({}));throw Error(e.message||e.error||'Falha no backup');}
+  const data=await res.blob(),url=URL.createObjectURL(data);
+  const a=document.createElement('a');a.href=url;a.download='collins-keys-'+new Date().toISOString().slice(0,10)+'.enc';
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  message('Backup completo cifrado baixado. Guarde o arquivo e a chave KEY_ENC_SECRET fora do Render.');
+ }catch(e){message(e.message,true);}
+}
+async function restoreFullBackup(){
+ if(!ready)return message('Entre no painel primeiro.',true);
+ const file=$('restore-file').files?.[0];
+ if(!file)return;
+ if(file.size>40*1024*1024)return message('Arquivo maior que 40MB.',true);
+ if(!confirm('A RESTAURAÇÃO SÓ FUNCIONA EM UM BANCO NOVO VAZIO e requer ENABLE_RESTORE=true. O banco atual não será sobrescrito. Deseja continuar?'))return;
+ try{
+  const res=await fetch('/api/admin/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Collins-Restore':'empty-target-confirmed'},body:file,credentials:'same-origin'});
+  const data=await res.json();
+  if(!res.ok)throw Error(data.message||data.error||'Restauração recusada.');
+  message('Backup restaurado e verificado. Confira os logins e desligue ENABLE_RESTORE.');
+  await refresh();
+ }catch(e){message(e.message,true);}finally{$('restore-file').value='';}
+}
+$('download-backup')?.addEventListener('click',downloadFullBackup);
+$('restore-backup')?.addEventListener('click',()=>{if(!ready)return message('Entre no painel primeiro.',true);$('restore-file').click();});
+$('restore-file')?.addEventListener('change',restoreFullBackup);
 $('connect')?.addEventListener('click',login);$('token')?.addEventListener('keydown',e=>{if(e.key==='Enter')login();});$('logout')?.addEventListener('click',async()=>{await request('/api/admin/logout','POST').catch(()=>{});location.reload();});$('refresh')?.addEventListener('click',refresh);
 for(const [product,d] of Object.entries(defs)){$(d.form)?.addEventListener('submit',e=>generate(e,product));$(d.copy)?.addEventListener('click',async()=>{if(!plainCache[product])return;try{await navigator.clipboard.writeText(plainCache[product]);message('Keys copiadas.');}catch{message('Não consegui copiar automaticamente.',true);}});$(d.delete)?.addEventListener('click',()=>removeUnused(product));}
 $('delete-all')?.addEventListener('click',async()=>{if(prompt('Para apagar TODAS as keys NÃO VINCULADAS de TODOS os jogos, digite APAGAR NÃO VINCULADAS:')!=='APAGAR NÃO VINCULADAS')return;for(const p of Object.keys(defs))await removeUnused(p);});

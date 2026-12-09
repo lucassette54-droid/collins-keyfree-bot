@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 import {register,login,validateSession,Failure} from './auth.mjs';
 import {bootstrapSchema} from './schema-init.mjs';
+import {collectBackup,encryptBackup,decryptBackup,restoreBackup} from './backup.mjs';
 import {validProduct,products,newKey,sha,encrypt,decrypt,secureEqual,token,checkToken} from './security.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const SCHEMA='collins_hub_private';
@@ -18,6 +19,15 @@ const baseHeaders={
 const send=(res,status,data,headers={})=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers});res.end(JSON.stringify(data));};
 function throttle(req,limit=15){const ip=req.socket.remoteAddress||'unknown',key=ip+':'+(req.url||'');const now=Date.now();const old=attempts.get(key);const x=(!old||old.until<=now)?{n:0,until:now+60_000}:old;x.n++;attempts.set(key,x);if(attempts.size>5000)for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);if(x.n>limit)throw new Failure(429,'RATE_LIMIT','Muitas tentativas.');}
 async function body(req){if(!String(req.headers['content-type']||'').startsWith('application/json'))throw new Failure(415,'JSON_ONLY');const chunks=[];let size=0;for await(const c of req){size+=c.length;if(size>30000)throw new Failure(413,'BODY_TOO_LARGE');chunks.push(c);}let data;try{data=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new Failure(400,'INVALID_JSON');}if(!data||typeof data!=='object'||Array.isArray(data))throw new Failure(400,'INVALID_JSON');return data;}
+async function rawUpload(req,limit=40*1024*1024){
+ const chunks=[];let size=0;
+ for await(const chunk of req){
+  size+=chunk.length;
+  if(size>limit)throw new Failure(413,'BACKUP_TOO_LARGE');
+  chunks.push(chunk);
+ }
+ return Buffer.concat(chunks);
+}
 function sameOrigin(req){const o=req.headers.origin;if(!o)return true;try{return new URL(o).host===req.headers.host && new URL(o).protocol==='https:' || (new URL(o).host===req.headers.host && process.env.NODE_ENV!=='production'&&new URL(o).protocol==='http:');}catch{return false;}}
 const cookieVal=req=>{const s=String(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('collins_admin='));return s?.slice('collins_admin='.length)||'';};
 function adminIdentity(req){const p=checkToken(cookieVal(req),process.env.ADMIN_SESSION_SECRET);return p?.product==='roblox_remote'&&p.admin===true?true:false;}
@@ -93,6 +103,24 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    }
    if(req.method==='POST'&&pathname==='/api/admin/logout')return send(res,200,{ok:true},{'Set-Cookie':'collins_admin=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0'});
    requireAdmin(req);
+   if(req.method==='GET'&&pathname==='/api/admin/backup'){
+    throttle(req,8);
+    const ciphertext=encryptBackup(await collectBackup(pool),encSecret);
+    const filename='collins-keys-'+new Date().toISOString().slice(0,10)+'.enc';
+    res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store',
+      'Content-Disposition':'attachment; filename="'+filename+'"',
+      'Content-Length':ciphertext.length});
+    return res.end(ciphertext);
+   }
+   if(req.method==='POST'&&pathname==='/api/admin/restore'){
+    throttle(req,3);
+    if(process.env.ENABLE_RESTORE!=='true')throw new Failure(403,'RESTORE_DISABLED','Habilite ENABLE_RESTORE=true somente no banco novo vazio.');
+    if(req.headers['x-collins-restore']!=='empty-target-confirmed')throw new Failure(400,'RESTORE_CONFIRMATION_REQUIRED');
+    let counts;
+    try{counts=await restoreBackup(pool,decryptBackup(await rawUpload(req),encSecret));}
+    catch(e){console.error('COLLINS_RESTORE_REJECTED',e?.message||'unknown');throw new Failure(409,'RESTORE_FAILED','Arquivo inválido, segredo diferente ou banco de destino não está vazio.');}
+    return send(res,200,{ok:true,restored:counts});
+   }
    if(req.method==='GET'&&pathname==='/api/admin/stats'){
     const q=await pool.query(`SELECT product,count(*)::integer AS total,count(*) FILTER(WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()))::integer AS active,count(*) FILTER(WHERE activated_at IS NOT NULL)::integer AS bound FROM ${SCHEMA}.keys GROUP BY product`);
     const resets=await pool.query(`SELECT count(*)::integer AS pending FROM ${SCHEMA}.reset_requests WHERE state='pending'`);
