@@ -7,7 +7,7 @@ export function decideVisualReview(evidence){
     Boolean(String(e.button_text||'').trim())&&e.altered_or_ambiguous!==true;
   if(strong)return {
     status:'approved',
-    reason:'O OCR identificou o @handle e um botão de inscrição ativa na imagem. Isso NÃO comprova inscrição real no YouTube.'
+    reason:'Print visualmente compatível: o OCR identificou o @handle e o botão de inscrição ativa. Isso NÃO comprova inscrição real no YouTube.'
   };
   if(e.status==='not_subscribed')return {
     status:'rejected',
