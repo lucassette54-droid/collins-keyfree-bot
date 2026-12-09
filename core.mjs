@@ -42,14 +42,19 @@ export function cipherTools(secret) {
 }
 export async function addStock(pool,keys,cipher,expectedBucket=null){
   if(expectedBucket!==null&&!isCategory(expectedBucket))throw Error('Categoria inválida.');
-  const result={added:0,unknown:0,revoked:0,assigned:0,alreadyStocked:0,incompatibleOther:0,wrongCategory:0,
+  const result={added:0,restored:0,cooling:0,expiredUnstocked:0,unknown:0,revoked:0,assigned:0,alreadyStocked:0,incompatibleOther:0,wrongCategory:0,
     byCategory:{external_fivem:0,external_ff:0,internal_fivem:0}};
   const db=await pool.connect();
   try{
     await db.query('BEGIN');
     for(const key of keys){
       const r=await db.query(`SELECT l.id,l.product,l.label,l.revoked_at,
-        EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=l.id) AS assigned
+        (l.expires_at IS NOT NULL AND l.expires_at<=now()) AS license_expired,
+        EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=l.id) AS assigned,
+        EXISTS(SELECT 1 FROM keyfree_private.stock s WHERE s.license_id=l.id) AS stocked,
+        (SELECT s.issued_to FROM keyfree_private.stock s WHERE s.license_id=l.id) AS issued_to,
+        EXISTS(SELECT 1 FROM keyfree_private.claims c WHERE c.license_id=l.id
+          AND (c.expires_at>now() OR c.next_at>now())) AS active_or_cooling_claim
         FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l`,[keyHash(key)]);
       if(!r.rowCount){result.unknown++;continue;}
       const lic=r.rows[0];
@@ -58,6 +63,32 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
       const bucket=classifyLicense(lic);
       if(!bucket){result.incompatibleOther++;continue;}
       if(expectedBucket&&bucket!==expectedBucket){result.wrongCategory++;continue;}
+      if(lic.stocked){
+        // Return an expired previously imported key to the stock only when no
+        // account owns it and every claim has passed its two-hour cooldown.
+        // Merely resending a still-active key never grants another user access.
+        if(lic.active_or_cooling_claim || (lic.issued_to && !lic.license_expired)){
+          result.cooling++;continue;
+        }
+        if(!lic.license_expired){result.alreadyStocked++;continue;}
+        const restored=await db.query(`UPDATE keyfree_private.stock s
+          SET cipher=$2,issued_to=NULL,issued_at=NULL,added_at=now()
+          WHERE s.license_id=$1
+            AND EXISTS(SELECT 1 FROM collins_private.licenses l WHERE l.id=s.license_id
+              AND l.revoked_at IS NULL AND l.expires_at<=now())
+            AND NOT EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=s.license_id)
+            AND NOT EXISTS(SELECT 1 FROM keyfree_private.claims c WHERE c.license_id=s.license_id
+              AND (c.expires_at>now() OR c.next_at>now()))
+          RETURNING license_id`,[lic.id,cipher.seal(key)]);
+        if(!restored.rowCount){result.cooling++;continue;}
+        const expiry=await db.query(`UPDATE collins_private.licenses
+          SET expires_at=NULL WHERE id=$1 AND revoked_at IS NULL AND expires_at<=now()
+          RETURNING id`,[lic.id]);
+        if(expiry.rowCount!==1)throw Error('A licença mudou durante a reposição; transação cancelada.');
+        result.restored++;result.byCategory[bucket]++;continue;
+      }
+      // An expired license absent from stock is not automatically reactivated.
+      if(lic.license_expired){result.expiredUnstocked++;continue;}
       const inserted=await db.query('INSERT INTO keyfree_private.stock(license_id,cipher) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING license_id',[lic.id,cipher.seal(key)]);
       if(inserted.rowCount){result.added++;result.byCategory[bucket]++;}
       else result.alreadyStocked++;

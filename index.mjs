@@ -12,7 +12,7 @@ const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='fal
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
 const cipher=cipherTools(STOCK_ENCRYPTION_KEY),pool=new pg.Pool({connectionString:DATABASE_URL,ssl:{rejectUnauthorized:true},max:5});
 const watchImages=WATCH_CHANNEL_IMAGES==='true';
-const client=new Client({intents:[GatewayIntentBits.Guilds,...(watchImages?[GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent]:[])]});
+const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMessages,...(watchImages?[GatewayIntentBits.MessageContent]:[])]});
 const GENERATE_CHANNEL_ID='1569115456944738546';
 const ACCESS_ROLE_ID='1580111447965569024';
 const GENERATE_BUTTON_ID='collins_generate_key_v1';
@@ -150,7 +150,8 @@ async function deliver(userId){
   if(result.bucket!==BUCKET)throw Error('A key não é External FiveM.');
   try{
     const user=await client.users.fetch(userId);
-    await user.send('**Sua Key Free External (FiveM)**\nKey: '+result.key+'\nValidade: até <t:'+Math.floor(new Date(result.expiresAt).getTime()/1000)+':F>.\nA próxima key ficará disponível 2 horas após a geração.');
+    const ttl=Math.max(1_000,Math.min(KEY_DM_MAX_TTL_MS,new Date(result.expiresAt).getTime()-Date.now()));
+    await sendTemporaryDM(user,'**Sua Key Free External (FiveM)**\nKey: '+result.key+'\nValidade: até <t:'+Math.floor(new Date(result.expiresAt).getTime()/1000)+':F>.\nA próxima key ficará disponível 2 horas após a geração.',ttl);
     return 'Sua Key Free External foi enviada por DM!';
   }catch{
     return 'Sua key ficou reservada, mas a DM falhou. Ative suas mensagens privadas e procure a equipe.';
@@ -288,7 +289,7 @@ async function reviewStoredPending(){
     });
     if(decision.status==='superseded')continue;
     await client.users.fetch(request.discord_user)
-      .then(user=>user.send(reviewReply(request.id,decision)))
+      .then(user=>sendTemporaryDM(user,reviewReply(request.id,decision)))
       .catch(err=>console.warn('Não foi possível avisar usuário do pedido #'+request.id+':',err.code||err.message));
   }
 }
@@ -362,12 +363,39 @@ async function originalMessageForRequest(request,channel){
 // Replies to normal Discord messages cannot be ephemeral.
 // Delete only the bot's replies; the original screenshot and its reaction remain.
 const PROOF_REPLY_TTL_MS=60_000;
+const KEY_DM_MAX_TTL_MS=60*60_000;
+const scheduledReplyIds=new Set();
 function scheduleTemporaryReplyDeletion(sent,delayMs=PROOF_REPLY_TTL_MS){
-  if(!sent?.delete)return;
+  if(!sent?.id||typeof sent.delete!=='function'||scheduledReplyIds.has(sent.id))return;
+  // O painel com botão não pode desaparecer, mas os avisos podem.
+  if(sent.guildId&&isLegacyPanel(sent))return;
+  scheduledReplyIds.add(sent.id);
+  const elapsed=Math.max(0,Date.now()-(sent.createdTimestamp||Date.now()));
+  const remaining=Math.max(100,delayMs-elapsed);
   const timer=setTimeout(()=>{
+    scheduledReplyIds.delete(sent.id);
     void sent.delete().catch(err=>console.warn('Resposta temporária não removida:',err?.code||err?.message||String(err)));
-  },delayMs);
+  },remaining);
   timer.unref?.();
+}
+async function sendTemporaryDM(user,payload,delayMs=PROOF_REPLY_TTL_MS){
+  const sent=await user.send(payload);
+  scheduleTemporaryReplyDeletion(sent,delayMs);
+  return sent;
+}
+async function cleanupOldBotMessages(){
+  const {guild}=await accessContext();
+  const channels=await guild.channels.fetch();
+  for(const channel of channels.values()){
+    if(!channel?.isTextBased()||!channel.messages?.fetch)continue;
+    try{
+      const recent=await channel.messages.fetch({limit:100});
+      for(const message of recent.values()){
+        if(message.author?.id===client.user.id&&!isLegacyPanel(message))
+          scheduleTemporaryReplyDeletion(message);
+      }
+    }catch(err){console.warn('Não foi possível limpar mensagens antigas em #'+channel.name+':',err?.code||err?.message);}
+  }
 }
 async function temporaryProofReply(message,payload){
   const sent=await message.reply({...payload,allowedMentions:{repliedUser:false,parse:[]}});
@@ -508,10 +536,16 @@ client.once('ready',()=>{
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
+    await cleanupOldBotMessages().catch(e=>console.warn('Falha ao limpar mensagens antigas:',e.message));
     await retryRecentOcrFailures().catch(e=>console.warn('Não foi possível reabrir OCR inconclusivo:',e.message));
     setInterval(runOldReview,60000).unref();
     void runOldReview();
   })().catch(e=>console.error('Falha na inicialização do painel:',e.message));
+});
+// Até avisos antigos de "já aprovado" desaparecem: não deixar mensagens do bot nos canais.
+client.on('messageCreate',message=>{
+  if(message.author?.id===client.user?.id&&message.guildId)
+    scheduleTemporaryReplyDeletion(message);
 });
 // Para prints enviados diretamente ao #liberar-acesso, é preciso ativar
 // Message Content Intent no Discord Developer Portal e WATCH_CHANNEL_IMAGES=true.
@@ -577,7 +611,7 @@ client.on('interactionCreate',async i=>{
       if(Boolean(f)===Boolean(raw))throw Error('Informe arquivo TXT ou keys em texto.');
       const txt=f?(await attachmentBytes(f,256000,['text/plain','application/octet-stream'])).toString('utf8'):raw;
       const parsed=parseStockInput(txt),result=await addStock(pool,parsed.keys,cipher,BUCKET);
-      return i.editReply('**External FiveM**: '+result.added+' adicionadas. Rejeitadas: '+result.unknown+' desconhecidas, '+result.revoked+' revogadas, '+result.assigned+' vinculadas, '+result.alreadyStocked+' no estoque, '+result.wrongCategory+' de outros produtos, '+parsed.repeated+' repetidas e '+parsed.invalid+' inválidas.');
+      return i.editReply('**External FiveM**: '+result.added+' novas, '+result.restored+' devolvidas ao estoque. Não reutilizadas: '+result.cooling+' ativas/em cooldown, '+result.assigned+' vinculadas, '+result.revoked+' revogadas, '+result.alreadyStocked+' já disponíveis, '+result.expiredUnstocked+' vencidas fora do estoque, '+result.unknown+' desconhecidas, '+result.wrongCategory+' de outro produto, '+parsed.repeated+' repetidas no arquivo e '+parsed.invalid+' inválidas.');
     }
     if(name==='estoque'){
       const all=await getStockCounts(pool),counts=all[BUCKET];
@@ -640,12 +674,12 @@ client.on('interactionCreate',async i=>{
         }
         try{
           const user=await client.users.fetch(userId);
-          await user.send('✅ Seu print foi aprovado manualmente pela equipe Collins. Cargo liberado em #download e #gerar-key-free-external.');
+          await sendTemporaryDM(user,'✅ Seu print foi aprovado manualmente pela equipe Collins. Cargo liberado em #download e #gerar-key-free-external.');
         }catch{}
         return i.editReply('✅ Comprovante #'+id+' aprovado. Cargo <@&'+ACCESS_ROLE_ID+'> atribuído a <@'+userId+'>.');
       }
       await pool.query("UPDATE keyfree_private.requests SET status='rejected',resolved_at=now() WHERE id=$1 AND status='pending' AND bucket='external_fivem'",[id]);
-      try{const user=await client.users.fetch(userId);await user.send('Comprovante #'+id+' recusado. Fale com a equipe.');}catch{}
+      try{const user=await client.users.fetch(userId);await sendTemporaryDM(user,'Comprovante #'+id+' recusado. Fale com a equipe.');}catch{}
       return i.editReply('Comprovante #'+id+' recusado.');
     }
   }catch(e){

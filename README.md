@@ -117,3 +117,13 @@ O comando `/verificar` e o menu **Apps → Verificar print** não exigem mais o 
 ### Respostas temporárias no #liberar-acesso
 
 As respostas públicas do checker, tanto as análises de imagem quanto o aviso **✅ PRINT APROVADO**, são apagadas **60 segundos** após serem enviadas. A mensagem original do usuário e a reação ✅ permanecem no canal. Comandos com respostas privadas, como `/verificar` e `/liberar`, continuam privados; o Discord não permite tornar uma resposta comum a uma imagem *ephemeral*. O prazo de exclusão depende do bot continuar online. O registro da aprovação fica salvo no Supabase.
+
+## Mensagens temporárias em todos os canais
+
+Todas as mensagens **normais enviadas pelo Collins Bot** em canais do servidor (inclusive "✅ Sua verificação já foi aprovada", erros e avisos) somem depois de **60 segundos**, não apenas as respostas do OCR. O bot remove mensagens antigas suas até o limite da varredura do histórico ao reiniciar. Mensagens por DM sobre aprovações e recusas também são excluídas após 60 segundos. A key enviada por DM permanece disponível até vencer (no máximo 1 hora) e então também é apagada, desde que o bot continue ligado.
+
+O único post público permanente do bot é o **painel com o botão Gerar Key Free External**, necessário para emitir keys. O print enviado pelo usuário, o cargo, a reação ✅ e os registros no banco permanecem. Respostas de slash commands continuam privadas (ephemeral).
+
+## Reimportar keys usadas e vencidas
+
+No privado do bot, envie novamente suas keys no comando `/stock`. Uma key que **já passou pelo estoque** pode voltar para disponível se **venceu e concluiu também o cooldown de 2 horas**, não está revogada, não está vinculada a uma conta nem possui claim ativa. A operação limpa a atribuição antiga, redefine o vencimento e recoloca a key no estoque, de forma transacional. O comando informa quantas foram **devolvidas**, quantas ainda estão ativas/em cooldown e quantas são inválidas. Não recria keys revogadas ou que estejam vinculadas a alguém. A key reutilizada já foi conhecida por um usuário anterior, portanto só recoloque se aceitar esse risco de segurança.
