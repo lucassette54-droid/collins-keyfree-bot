@@ -80,3 +80,28 @@ O banco Supabase usa `collins_private.accounts.device_hash` como hash SHA-256 do
 **Limite de integração:** O bot do Discord não conhece nem coleta o HWID de PCs. O aplicativo External deve enviar o HWID (ou seu hash) ao **servidor de autenticação** na primeira ativação, e o servidor precisa comparar o hash com `accounts.device_hash` **em todo login e validação de sessão**, rejeitando HWIDs divergentes. O código-fonte desse serviço está em outro repositório GitHub, indisponível à conexão atual. O bloqueio de alteração no banco é funcional, mas **não prova nem substitui a verificação em cada autenticação pelo backend**. O fingerprint pode ser falsificado em software; use a conferência de servidor como fonte de verdade. Não publique o HWID bruto, e não permita que um cliente escolha o HWID de outra pessoa sem prova adicional.
 
 *Não aplique uma mudança de licença aos clientes existentes sem testar o cliente External e a API de autenticação primeiro.*
+
+## Checker de print no canal #liberar-acesso (atualização)
+
+O comando **/liberar print:<imagem>** aceita imagens PNG, JPEG ou WebP (até 5 MB), registra pedido pendente e tenta fazer **análise visual** com a API OpenAI. Se a imagem mostrar claramente o canal **Collins Store @CollinsStore-t1r** e o estado **Inscrito**, o bot responde com uma mensagem em verde:
+
+> ✅ CHECKER VERDE: PRINT COMPATÍVEL
+
+Isso **não confirma uma inscrição de fato**. Prints podem ser alterados, reutilizados ou mostrar outra conta. Por isso a **aprovação do cargo continua manual** pelo comando **/revisar**. Ao aprovar, o usuário recebe uma DM verde **✅ ACESSO APROVADO PELA EQUIPE**, e o cargo é atribuído.
+
+A resposta pode aparecer amarela (imagem duvidosa, análise indisponível) ou vermelha (estado Inscrito não visível). O comando **/pendentes** mostra o resultado visual ao proprietário. Nenhuma key é consumida na etapa de verificação.
+
+### Configuração no Render
+
+- `OPENAI_API_KEY`: necessário para a análise visual automática. **Configure como variável secreta no Render**, nunca no GitHub. Sem ela, o bot marca **análise indisponível** e permite análise manual, sem inventar um ✅.
+- `OPENAI_VISION_MODEL`: opcional, padrão `gpt-4.1-mini`.
+- `WATCH_CHANNEL_IMAGES=true`: opcional. Permite que prints **enviados diretamente como mensagem no #liberar-acesso** também sejam processados. Exige habilitar **Message Content Intent** em Discord Developer Portal → Bot → Privileged Gateway Intents. Se a intenção não estiver autorizada, não ative essa variável: o bot poderá falhar no login.
+- Com `WATCH_CHANNEL_IMAGES=false` (padrão), use o comando **/liberar** em vez de enviar uma imagem sozinha. Prints publicados antes da implantação não são processados retroativamente.
+
+### Resolver ACESSO NEGADO
+
+- **/meu-acesso**: mostra ✅/❌ para o cargo `1580111447965569024`, para o canal de geração `1569115456944738546` e para o canal `#download`, sem revelar keys.
+- **/corrigir-meu-acesso**: comando exclusivo do proprietário que configura as permissões dos dois canais, atribui ao proprietário o cargo exigido e exibe o diagnóstico.
+- Durante o início do bot, ele também tenta atribuir o cargo exigido ao proprietário. Para funcionar, ele precisa de **Gerenciar Cargos**, com seu cargo acima do cargo a ser entregue, além de **Gerenciar Canais** nas duas salas. Se falhar, os comandos de diagnóstico indicam o motivo.
+
+A proteção de geração permanece ativa: **sem o cargo e visibilidade efetiva dos dois canais, nenhuma key é enviada**, mesmo que alguém consiga visualizar um botão antigo. Não existe exceção oculta para o proprietário.
