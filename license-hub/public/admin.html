@@ -1,64 +1,147 @@
-<!DOCTYPE html>
-
-<!-- saved from url=(0046)https://collins-key-service.onrender.com/admin -->
-<html lang="pt-BR"><head><meta content="text/html; charset=utf-8" http-equiv="Content-Type"/>
-<meta content="width=device-width,initial-scale=1" name="viewport"/>
-<title>Collins — Licenças</title>
-
-
-
-<link href="/admin.css" rel="stylesheet"/><script defer="" src="/admin.js"></script><meta content="no-referrer" name="referrer"/></head>
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#080b16">
+  <meta name="description" content="Collins Control Center. Painel profissional para gerenciar licenças, usuários, HWID e segurança.">
+  <title>COLLINS • Control Center</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script defer src="/admin.js"></script>
+</head>
 <body>
-<div class="app">
-<aside class="sidebar">
-<div class="brand"><span class="brand-icon">C</span><div><strong>COLLINS</strong><small>CONTROL CENTER</small></div></div>
-<div class="nav-label">WORKSPACE</div>
-<a class="nav active" href="#licencas">◈  Remote / Roblox</a>
-<a class="nav" href="#freefire"><span>◈</span> Free Fire</a>
-<a class="nav" href="#fivem">◈  FiveM Internal</a>
-<a class="nav" href="#external">◈  FiveM External</a>
-<a class="nav" href="#resets"><span>↻</span> Pedidos HWID <b class="nav-count" id="reset-nav-count">0</b></a>
-<a class="nav" href="#nova"><span>＋</span> Gerar keys</a>
-<div class="side-bottom"><span class="live-dot"></span> Serviço de licenças <b>ÁREA ADMINISTRATIVA</b></div>
-</aside>
-<main>
-<header class="top">
-<div><div class="eyebrow">COLLINS / ADMINISTRAÇÃO</div><h1>Suas licenças<span>.</span></h1><p>Gerencie acessos, dispositivos e prazos em um só lugar.</p></div>
-<div class="top-actions"><button class="button ghost" id="download-backup" type="button">Baixar backup cifrado</button><button class="button ghost" id="restore-backup" type="button">Restaurar backup</button><input type="file" id="restore-file" accept=".enc" hidden /><button class="button danger" id="delete-all">Excluir keys (somente não vinculadas)</button><button class="button ghost" id="logout">Sair</button><a class="button primary" href="#nova">＋ Nova key</a></div>
-</header><p id="scope-note">Cada produto tem suas próprias keys, contas e logins. O administrador usa este painel central.</p>
-<section class="card auth" id="auth">
-<div><div class="eyebrow">ÁREA RESTRITA</div><h2>Acesso administrativo</h2><p>Insira seu token para visualizar e administrar as keys.</p></div>
-<div class="auth-fields"><input autocomplete="off" id="token" placeholder="Token administrativo" type="password"/><button class="button primary" id="connect">Conectar</button></div>
-</section>
-<div class="status" id="status" role="status"></div>
-<section class="metrics">
-<article class="metric"><span>TOTAL DE KEYS</span><strong id="total">0</strong><small>Licenças cadastradas</small></article>
-<article class="metric"><span>ATIVAS</span><strong id="active">0</strong><small>Prontas para uso</small></article>
-<article class="metric"><span>VINCULADAS</span><strong id="bound">0</strong><small>Contas cadastradas</small></article>
-<article class="metric"><span>PEDIDOS HWID</span><strong id="pending">0</strong><small>Aguardando decisão</small></article>
-</section>
-<div class="section-head product-title"><h2>Roblox</h2><button class="button danger small" id="delete-roblox">Excluir keys (somente não vinculadas)</button></div><div class="columns">
-<section class="card list-card" id="licencas">
-<div class="section-head"><div><h2>Keys Remote / Roblox</h2><p>Key real, identificação e conta vinculada</p></div><button class="button ghost small" id="refresh">↻ Atualizar</button></div>
-<div class="filters"><select aria-label="Filtro adicional" id="advanced-filter"><option value="all">Todas as licenças</option><option value="expired">Expiradas</option><option value="revoked">Banidas</option><option value="unbound">Sem conta</option><option value="bound">Com conta</option><option value="hwid-bound">Com HWID</option><option value="hwid-free">Conta sem HWID</option><option value="soon">Vencem em 7 dias</option><option value="month">Vencem em 30 dias</option><option value="never">Sem vencimento</option><option value="recoverable">Key recuperável</option><option value="legacy">Key antiga sem texto</option><option value="used">Com login registrado</option><option value="unused">Sem login registrado</option><option value="roblox">Produto Roblox</option><option value="fivem">Produto FiveM</option><option value="freefire">Produto Free Fire</option><option value="external">Produto Collins External</option></select><select aria-label="Ordenar" id="advanced-sort"><option value="id-desc">Mais recentes</option><option value="id-asc">Mais antigas</option><option value="expiry-asc">Vencimento próximo</option><option value="expiry-desc">Vencimento distante</option><option value="label">Identificação A–Z</option><option value="user">Usuário A–Z</option><option value="login">Último login</option></select><button class="button ghost small" id="export-visible" type="button">Exportar CSV filtrado</button></div>
-<div class="filters"><input id="search" placeholder="Buscar key, identificação, usuário ou ID" type="search"/><select id="filter"><option value="all">Todos os status</option><option value="active">Ativas</option><option value="blocked">Bloqueadas</option><option value="bound">Vinculadas</option></select></div>
-<div class="filters"><button class="button ghost small" id="select-visible" type="button">Selecionar visíveis</button><button class="button ghost small" id="clear-selection" type="button">Limpar seleção</button><span id="selection-count">0 selecionadas</span><select aria-label="Ação para selecionadas" id="bulk-operation"><option value="extend">Adicionar horas</option><option value="delete">Excluir selecionadas</option><option value="revoke">Banir</option><option value="unban">Desbanir</option><option value="reset-device">Liberar HWID</option><option value="rename">Alterar identificação</option><option value="set-expiry">Definir vencimento</option><option value="no-expiry">Remover vencimento</option><option value="clear-specs">Limpar especificações</option></select><button class="button ghost small" id="bulk-run" type="button">Aplicar às selecionadas</button></div>
-<div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty">Nenhuma licença encontrada.</div></div>
-</section>
-<section class="card create-card" id="nova">
-<div class="create-icon">✦</div><div class="eyebrow">NOVO ACESSO</div><h2>Gerar keys Remote / Roblox</h2><p>As novas keys usam o padrão <code>COLL-XXXXXXXXXXXXXXXXXXXXXXXX</code>.</p>
-<form id="create"><label>QUANTIDADE<input id="count" max="10000" min="1" required="" type="number" value="1"/></label><label>IDENTIFICAÇÃO<input id="label" maxlength="100" placeholder="Ex.: cliente" required=""/></label><label>VALIDADE<input id="days" max="87600" min="1" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit"><option value="days">Dias</option><option value="hours">Horas</option></select></label><button class="button primary wide">Gerar keys <span>↗</span></button></form>
-<div class="notice">A key fica cifrada no banco e pode ser exibida novamente apenas neste painel.</div>
-<output id="newkey"></output><button class="button ghost wide hidden" id="copy" type="button">Copiar key</button>
-</section>
+<svg xmlns="http://www.w3.org/2000/svg" class="sprite" aria-hidden="true">
+ <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+ <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12 21 2m-4 4 3 3m-6 0 3 3"/></symbol>
+ <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2H3Zm13-15a3 3 0 0 1 0 6m1 3a5 5 0 0 1 4 5v1h-3"/></symbol>
+ <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.4 6.1M3 3v8h8m1-4v5l3 2"/></symbol>
+ <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 21 6v6c0 5-4.2 8.5-9 10-4.8-1.5-9-5-9-10V6l9-4Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
+ <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15.1 21 16l-2 3.5-1.8-.6a8 8 0 0 1-2 1.2l-.4 1.9h-4l-.4-1.9a8 8 0 0 1-2-1.2l-1.8.6L4.6 16l1.6-1a8 8 0 0 1 0-2l-1.6-1 2-3.5 1.8.6a8 8 0 0 1 2-1.2L10.8 6h4l.4 1.9a8 8 0 0 1 2 1.2l1.8-.6 2 3.5-1.6 1a8 8 0 0 1 0 2Z" transform="translate(-.8 -2)"/></symbol>
+ <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="7"/><path d="m16 16 5 5"/></symbol>
+ <symbol id="i-reload" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.8 9A7 7 0 0 1 18 6l2 1M4 17l2 1a7 7 0 0 0 12.2-3"/></symbol>
+ <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 17v4h16v-4"/></symbol>
+ <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 17V5m-4 4 4-4 4 4M4 17v4h16v-4"/></symbol>
+ <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+ <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+ <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+ <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></symbol>
+ <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5 19 19M19 5 5 19"/></symbol>
+ <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></symbol>
+ <symbol id="i-alert" viewBox="0 0 24 24"><path d="m12 3 10 18H2L12 3Zm0 7v4m0 3h.01"/></symbol>
+ <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4M16 17l5-5-5-5m5 5H9"/></symbol>
+ <symbol id="i-trend" viewBox="0 0 24 24"><path d="m3 17 6-6 4 4 8-9m-6 0h6v6"/></symbol>
+ <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v7l-4 2v-9L4 5Z"/></symbol>
+ <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></symbol>
+ <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+ <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6 18.4 18.4"/></symbol>
+ <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6"/></symbol>
+ <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+ <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 2 2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3L12 2Z"/></symbol>
+</svg>
+<div class="ambient ambient-a"></div><div class="ambient ambient-b"></div><div class="grain"></div>
+<div class="shell" id="shell">
+ <aside class="sidebar" id="sidebar" aria-label="Navegação Collins">
+  <div class="brand"><div class="brand-symbol">C<span></span></div><div class="brand-label"><strong>COLLINS</strong><small>CONTROL CENTER <b>2.0</b></small></div></div>
+  <div class="workspace-label"><span>WORKSPACE</span><span class="tiny-dash"></span></div>
+  <nav class="navigation" aria-label="Menu principal">
+   <button class="nav-item is-active" data-view="overview"><svg><use href="#i-grid"/></svg><span>Visão geral</span><span class="nav-kbd">01</span></button>
+   <button class="nav-item" data-view="keys"><svg><use href="#i-key"/></svg><span>Licenças</span><span class="nav-count" id="nav-key-count">0</span></button>
+   <button class="nav-item" data-view="accounts"><svg><use href="#i-users"/></svg><span>Usuários</span></button>
+   <button class="nav-item" data-view="resets"><svg><use href="#i-reload"/></svg><span>Pedidos HWID</span><span class="nav-count alert" id="nav-reset-count">0</span></button>
+   <button class="nav-item" data-view="activity"><svg><use href="#i-history"/></svg><span>Histórico</span></button>
+  </nav>
+  <div class="workspace-label products-label"><span>PRODUTOS</span><span class="tiny-dash"></span></div>
+  <div class="quick-products">
+   <button data-product-link="roblox_remote"><span class="product-icon violet">R</span><span>Remote / Roblox</span><b id="nav-remote">0</b></button>
+   <button data-product-link="freefire"><span class="product-icon orange">F</span><span>Free Fire</span><b id="nav-freefire">0</b></button>
+   <button data-product-link="fivem_internal"><span class="product-icon cyan">I</span><span>FiveM Internal</span><b id="nav-internal">0</b></button>
+   <button data-product-link="fivem_external"><span class="product-icon pink">E</span><span>FiveM External</span><b id="nav-external">0</b></button>
+  </div>
+  <div class="sidebar-bottom">
+   <button class="nav-item" data-view="tools"><svg><use href="#i-settings"/></svg><span>Ferramentas</span></button>
+   <div class="status-box"><div class="status-orb"></div><div><strong>Sistema protegido</strong><small>Autenticação e backup</small></div></div>
+   <div class="sidebar-user"><span class="user-avatar">C</span><div><strong>Administrador</strong><small>Collins Workspace</small></div><button id="logout-side" class="icon-button" aria-label="Sair"><svg><use href="#i-logout"/></svg></button></div>
+  </div>
+ </aside>
+ <div class="workspace" id="workspace">
+  <header class="topbar">
+   <div class="top-left"><button class="icon-button mobile-menu" id="menu-toggle" aria-label="Abrir menu"><svg><use href="#i-menu"/></svg></button><div class="crumb">Workspace <svg><use href="#i-chevron"/></svg> <strong id="crumb-active">Visão geral</strong></div></div>
+   <div class="top-right"><button id="global-search" class="top-search"><svg><use href="#i-search"/></svg><span>Buscar licença...</span><kbd>Ctrl K</kbd></button><span class="top-line"></span><button id="refresh-all" class="icon-button" title="Atualizar dados" aria-label="Atualizar"><svg><use href="#i-reload"/></svg></button><span class="live-pill"><i></i> Protegido</span><span class="top-avatar">C</span></div>
+  </header>
+  <main>
+   <section class="view is-visible" id="view-overview" aria-labelledby="overview-title">
+    <div class="hero glass">
+     <div class="hero-content"><div class="overline"><span class="spark-dot">✦</span> COLLINS LICENSE INTELLIGENCE <span class="overline-line"></span> <span class="overline-version">V2.0</span></div><h1 id="overview-title">Suas licenças.<br><span>Seu controle.</span></h1><p>Uma central inteligente para gerenciar suas keys, proteger acessos e acompanhar todos os produtos em tempo real.</p><div class="hero-actions"><button class="btn btn-primary" id="hero-create"><svg><use href="#i-plus"/></svg> Gerar novas keys <svg class="btn-arrow"><use href="#i-arrow"/></svg></button><button class="btn btn-outline" id="hero-backup"><svg><use href="#i-download"/></svg> Backup seguro</button></div><div class="hero-foot"><span><svg><use href="#i-shield"/></svg> Gestão centralizada</span><span class="hero-foot-sep"></span><span><svg><use href="#i-spark"/></svg> Quatro produtos isolados</span></div></div>
+     <div class="hero-art" aria-hidden="true"><div class="hero-orbit orbit-one"></div><div class="hero-orbit orbit-two"></div><div class="hero-gem"><span class="gem-face">C</span></div><div class="hero-floating floating-one"><span class="mini-mark">✧</span><span>CONTROLE<br><b>INTELIGENTE</b></span></div><div class="hero-floating floating-two"><span class="success-dot"></span><span>INFRAESTRUTURA<br><b>OPERACIONAL</b></span></div><div class="hero-glow"></div></div>
+    </div>
+    <div class="section-label"><div><span class="section-kicker">NÚMEROS DO SISTEMA</span><h2>Visão geral <span class="light-heading">das suas operações</span></h2></div><span class="updated-indicator" id="updated-at">Carregando dados...</span></div>
+    <div class="metric-grid">
+     <article class="metric-card metric-violet"><div class="metric-icon"><svg><use href="#i-key"/></svg></div><div class="metric-label">Total de licenças</div><div class="metric-number" id="stat-total">0</div><div class="metric-meta">Em todos os produtos <span>↗</span></div></article>
+     <article class="metric-card metric-cyan"><div class="metric-icon"><svg><use href="#i-shield"/></svg></div><div class="metric-label">Licenças válidas</div><div class="metric-number" id="stat-active">0</div><div class="metric-meta">Sem bloqueio ou vencimento <span>●</span></div></article>
+     <article class="metric-card metric-pink"><div class="metric-icon"><svg><use href="#i-users"/></svg></div><div class="metric-label">Contas vinculadas</div><div class="metric-number" id="stat-bound">0</div><div class="metric-meta">Contas criadas com key <span>↗</span></div></article>
+     <article class="metric-card metric-gold"><div class="metric-icon"><svg><use href="#i-reload"/></svg></div><div class="metric-label">Resets pendentes</div><div class="metric-number" id="stat-pending">0</div><div class="metric-meta">Solicitações para revisar <span>●</span></div></article>
+    </div>
+    <div class="dashboard-grid">
+     <section class="panel chart-panel"><div class="panel-head"><div><span class="section-kicker">ANÁLISE DE LICENÇAS</span><h3>Keys geradas recentemente</h3></div><span class="soft-tag">Últimos 14 dias</span></div><div class="chart-top"><strong id="chart-total">0</strong><span>keys nos últimos 14 dias</span></div><div class="chart-bars" id="chart-bars" aria-label="Gráfico de keys geradas nos últimos 14 dias"></div><div class="chart-axis"><span>14 dias atrás</span><span>Hoje</span></div></section>
+     <section class="panel distribution-panel"><div class="panel-head"><div><span class="section-kicker">SEUS PRODUTOS</span><h3>Distribuição das keys</h3></div><svg class="panel-icon"><use href="#i-grid"/></svg></div><div id="product-distribution" class="product-distribution"></div><button class="panel-link" data-view="keys">Gerenciar todos os produtos <svg><use href="#i-arrow"/></svg></button></section>
+    </div>
+    <div class="dashboard-grid lower-grid">
+     <section class="panel"><div class="panel-head"><div><span class="section-kicker">ACOMPANHAMENTO</span><h3>Últimas atividades</h3></div><button class="text-link" data-view="activity">Ver histórico <svg><use href="#i-arrow"/></svg></button></div><div class="recent-list" id="home-activity"></div></section>
+     <section class="panel"><div class="panel-head"><div><span class="section-kicker">ATENÇÃO</span><h3>Vencimentos próximos</h3></div><span class="soft-tag">Próximos 7 dias</span></div><div class="recent-list" id="expiring-list"></div></section>
+    </div>
+   </section>
+   <section class="view" id="view-keys" aria-labelledby="keys-title">
+    <div class="page-head"><div><span class="section-kicker">LICENÇAS / CONTROLE TOTAL</span><h1 id="keys-title">Gerenciar <span class="gradient-text">keys.</span></h1><p>Pesquise, filtre, organize, modifique e exporte suas licenças em todos os produtos.</p></div><div class="head-actions"><button class="btn btn-outline" id="export-keys"><svg><use href="#i-download"/></svg> Exportar CSV</button><button class="btn btn-primary" id="keys-create"><svg><use href="#i-plus"/></svg> Nova key</button></div></div>
+    <div class="product-tabs" id="product-tabs" role="tablist" aria-label="Filtrar licenças por produto">
+     <button class="product-tab is-active" data-product="all" role="tab" aria-selected="true">Todas <b id="tab-all-count">0</b></button>
+     <button class="product-tab" data-product="roblox_remote" role="tab" aria-selected="false"><i class="dot violet"></i> Remote <b id="tab-remote-count">0</b></button>
+     <button class="product-tab" data-product="freefire" role="tab" aria-selected="false"><i class="dot orange"></i> Free Fire <b id="tab-freefire-count">0</b></button>
+     <button class="product-tab" data-product="fivem_internal" role="tab" aria-selected="false"><i class="dot cyan"></i> Internal <b id="tab-internal-count">0</b></button>
+     <button class="product-tab" data-product="fivem_external" role="tab" aria-selected="false"><i class="dot pink"></i> External <b id="tab-external-count">0</b></button>
+    </div>
+    <div class="panel keys-panel">
+     <div class="table-header"><div><h3>Todas as licenças</h3><span id="keys-results">0 registros encontrados</span></div><button class="btn btn-quiet" id="select-visible"><svg><use href="#i-check"/></svg> Selecionar página</button></div>
+     <div class="filter-row"><label class="search-field"><svg><use href="#i-search"/></svg><input id="search-keys" autocomplete="off" placeholder="Buscar key, usuário, identificação ou ID..." aria-label="Buscar licenças"></label><select id="filter-state" aria-label="Filtrar status"><option value="all">Todos os status</option><option value="unactivated">Não ativadas</option><option value="active">Ativas</option><option value="expired">Vencidas</option><option value="revoked">Banidas</option><option value="bound">Vinculadas</option><option value="unbound">Sem conta</option><option value="hwid-bound">HWID vinculado</option><option value="hwid-free">HWID liberado</option><option value="expiring">Vence em 7 dias</option></select><select id="sort-keys" aria-label="Ordenação"><option value="newest">Mais recentes</option><option value="oldest">Mais antigas</option><option value="expiry">Próximo vencimento</option><option value="name">Identificação A-Z</option><option value="login">Último login</option></select><button class="icon-button filter-refresh" id="clear-filters" title="Limpar filtros" aria-label="Limpar filtros"><svg><use href="#i-reload"/></svg></button></div>
+     <div class="table-scroller"><table class="data-table"><thead><tr><th><input type="checkbox" id="select-page" aria-label="Selecionar todas da página"></th><th>KEY / IDENTIFICAÇÃO</th><th>PRODUTO</th><th>CONTA</th><th>STATUS</th><th>VENCIMENTO</th><th>CRIADA</th><th class="align-right">AÇÕES</th></tr></thead><tbody id="keys-body"></tbody></table><div class="empty-state hidden" id="keys-empty"><div class="empty-icon"><svg><use href="#i-key"/></svg></div><h3>Nenhuma key encontrada</h3><p>Altere os filtros ou gere suas primeiras licenças.</p><button class="btn btn-primary" id="empty-create"><svg><use href="#i-plus"/></svg> Gerar keys</button></div></div>
+     <div class="table-bottom"><span id="pagination-label">Exibindo 0 de 0</span><div class="pagination"><button class="icon-button" id="page-prev" aria-label="Página anterior"><svg class="flip"><use href="#i-chevron"/></svg></button><span id="page-label">1 / 1</span><button class="icon-button" id="page-next" aria-label="Próxima página"><svg><use href="#i-chevron"/></svg></button></div></div>
+    </div>
+    <div class="bulk-bar hidden" id="bulk-bar"><div><span class="selection-icon"><svg><use href="#i-check"/></svg></span><strong id="selected-count">0 selecionadas</strong><button class="text-link" id="clear-selected">Limpar</button></div><div class="bulk-controls"><select id="bulk-action" aria-label="Ação em lote"><option value="">Escolha uma ação</option><option value="revoke">Banir keys</option><option value="unban">Desbanir keys</option><option value="extend">Adicionar horas</option><option value="set-expiry">Definir prazo restante</option><option value="rename">Alterar identificação</option><option value="reset-device">Liberar HWID</option><option value="delete">Excluir não vinculadas</option></select><input id="bulk-value" class="hidden" placeholder="Valor da ação" aria-label="Valor da ação"><button class="btn btn-primary" id="bulk-apply">Aplicar <svg><use href="#i-arrow"/></svg></button></div></div>
+   </section>
+   <section class="view" id="view-accounts" aria-labelledby="accounts-title">
+    <div class="page-head"><div><span class="section-kicker">USUÁRIOS / SEGURANÇA</span><h1 id="accounts-title">Contas <span class="gradient-text">vinculadas.</span></h1><p>Gerencie dispositivos, redefina senhas e identifique acessos recentes.</p></div><span class="soft-tag" id="accounts-summary">0 contas</span></div>
+    <div class="panel"><div class="filter-row"><label class="search-field"><svg><use href="#i-search"/></svg><input id="search-accounts" placeholder="Buscar usuário, identificação ou ID..." aria-label="Buscar contas"></label><select id="accounts-product" aria-label="Produto das contas"><option value="all">Todos os produtos</option><option value="roblox_remote">Remote / Roblox</option><option value="freefire">Free Fire</option><option value="fivem_internal">FiveM Internal</option><option value="fivem_external">FiveM External</option></select><select id="accounts-status" aria-label="Status do dispositivo"><option value="all">Todos os dispositivos</option><option value="bound">Com HWID</option><option value="free">HWID liberado</option><option value="revoked">Key bloqueada</option></select></div><div class="table-scroller"><table class="data-table"><thead><tr><th>USUÁRIO</th><th>PRODUTO</th><th>KEY</th><th>DISPOSITIVO</th><th>ÚLTIMO LOGIN</th><th class="align-right">AÇÕES</th></tr></thead><tbody id="accounts-body"></tbody></table><div id="accounts-empty" class="empty-state hidden"><div class="empty-icon"><svg><use href="#i-users"/></svg></div><h3>Nenhuma conta encontrada</h3><p>As contas aparecem quando uma key é ativada pelo usuário.</p></div></div><div class="table-bottom"><span id="accounts-results">0 contas encontradas</span></div></div>
+   </section>
+   <section class="view" id="view-resets" aria-labelledby="resets-title">
+    <div class="page-head"><div><span class="section-kicker">DISPOSITIVOS / SUPORTE</span><h1 id="resets-title">Reset de <span class="gradient-text">HWID.</span></h1><p>Avalie solicitações de troca de dispositivo com segurança e histórico.</p></div><span class="soft-tag">Aprovação manual</span></div>
+    <div class="filter-card"><div class="product-tabs reset-tabs" id="reset-tabs" role="tablist"><button data-reset-status="pending" class="product-tab is-active">Pendentes</button><button data-reset-status="approved" class="product-tab">Aprovados</button><button data-reset-status="rejected" class="product-tab">Recusados</button><button data-reset-status="all" class="product-tab">Todos</button></div><select id="reset-product" aria-label="Filtrar pedidos por produto"><option value="all">Todos os produtos</option><option value="roblox_remote">Remote</option><option value="freefire">Free Fire</option><option value="fivem_internal">Internal</option><option value="fivem_external">External</option></select></div>
+    <div class="reset-list" id="reset-list"></div>
+   </section>
+   <section class="view" id="view-activity" aria-labelledby="activity-title">
+    <div class="page-head"><div><span class="section-kicker">TRANSPARÊNCIA / AUDITORIA</span><h1 id="activity-title">Histórico de <span class="gradient-text">ações.</span></h1><p>Consulte as operações registradas para acompanhar alterações de keys e contas.</p></div><button class="btn btn-outline" id="activity-refresh"><svg><use href="#i-reload"/></svg> Atualizar</button></div>
+    <div class="panel"><div class="filter-row"><label class="search-field"><svg><use href="#i-search"/></svg><input id="search-activity" placeholder="Buscar ação, key, produto ou ID..." aria-label="Buscar ações"></label><select id="activity-product" aria-label="Filtrar histórico por produto"><option value="all">Todos os produtos</option><option value="roblox_remote">Remote / Roblox</option><option value="freefire">Free Fire</option><option value="fivem_internal">FiveM Internal</option><option value="fivem_external">FiveM External</option></select><span class="soft-tag">Últimos 200 eventos</span></div><div id="activity-list" class="activity-list"></div></div>
+   </section>
+   <section class="view" id="view-tools" aria-labelledby="tools-title">
+    <div class="page-head"><div><span class="section-kicker">ADMINISTRAÇÃO / MANUTENÇÃO</span><h1 id="tools-title">Ferramentas <span class="gradient-text">avançadas.</span></h1><p>Gerencie backups, recuperação e conexões dos seus serviços.</p></div></div>
+    <div class="tools-grid">
+     <section class="tool-card"><div class="tool-icon mint"><svg><use href="#i-download"/></svg></div><span class="section-kicker">SEGURANÇA DE DADOS</span><h3>Backup cifrado</h3><p>Baixe uma cópia completa e criptografada das keys, contas, HWIDs, vencimentos e histórico, pronta para restaurar em outro banco.</p><button class="btn btn-primary" id="tools-backup"><svg><use href="#i-download"/></svg> Baixar backup completo</button><small>Guarde o arquivo e a chave de criptografia fora do Render.</small></section>
+     <section class="tool-card"><div class="tool-icon violet"><svg><use href="#i-upload"/></svg></div><span class="section-kicker">RECUPERAÇÃO CONTROLADA</span><h3>Restaurar banco</h3><p>Importe um backup cifrado somente em um banco novo e vazio, quando a restauração tiver sido habilitada no servidor.</p><button class="btn btn-outline" id="tools-restore"><svg><use href="#i-upload"/></svg> Selecionar backup</button><small>A restauração é bloqueada por padrão para evitar sobrescritas.</small></section>
+     <section class="tool-card wide-tool"><div class="tool-icon gold"><svg><use href="#i-database"/></svg></div><span class="section-kicker">INFRAESTRUTURA</span><h3>Seus serviços</h3><p>Links públicos dos serviços Node.js separados por produto. Os loaders precisam apontar para seus respectivos endereços.</p><div class="endpoints" id="service-endpoints"></div></section>
+    </div>
+    <div class="info-note"><svg><use href="#i-alert"/></svg><div><strong>Proteja seus dados antes do vencimento do banco.</strong><p>O PostgreSQL gratuito do Render tem prazo de validade. Um backup CSV simples não restaura as contas. Use o backup cifrado completo e teste a restauração antes de migrar.</p></div></div>
+   </section>
+  </main>
+  <footer class="footer"><span>© COLLINS CONTROL CENTER <b>2026</b></span><span>Desenvolvido para controle de licenças <i>✦</i> Seguro por design</span></footer>
+ </div>
 </div>
-<section class="card reset-card" id="freefire"><div class="section-head"><h2>Keys Free Fire</h2><button class="button danger small" id="delete-freefire">Excluir keys (somente não vinculadas)</button></div><p>Licenças do aplicativo Free Fire, separadas dos demais produtos.</p><form class="batch-form" id="create-freefire"><input aria-label="Quantidade" id="count-freefire" max="10000" min="1" required="" type="number" value="1"/><input id="label-freefire" maxlength="100" placeholder="Identificação"/><input aria-label="Validade" id="days-freefire" max="87600" min="1" placeholder="Validade" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit-freefire"><option value="days">Dias</option><option value="hours">Horas</option></select><button class="button primary">Gerar keys Free Fire</button></form><output id="newkeys-freefire"></output><button class="button ghost hidden" id="copy-freefire">Copiar keys</button><div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows-freefire"></tbody></table><div class="empty" hidden="" id="empty-freefire">Nenhuma key Free Fire.</div></div></section>
-<section class="card reset-card" id="external"><div class="section-head"><h2>Keys FiveM External</h2><button class="button danger small" id="delete-external">Excluir keys (somente não vinculadas)</button></div><p>Licenças do aplicativo Collins External, separadas dos demais produtos. A validade começa na geração.</p><form class="batch-form" id="create-external"><input aria-label="Quantidade" id="count-external" max="10000" min="1" required="" type="number" value="1"/><input id="label-external" maxlength="100" placeholder="Identificação"/><input aria-label="Validade" id="days-external" max="87600" min="1" placeholder="Validade" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit-external"><option value="days">Dias</option><option value="hours">Horas</option></select><button class="button primary">Gerar keys Collins External</button></form><output id="newkeys-external"></output><button class="button ghost hidden" id="copy-external">Copiar keys</button><div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows-external"></tbody></table><div class="empty" hidden="" id="empty-external">Nenhuma key Collins External.</div></div></section>
-<section class="card reset-card" id="fivem"><div class="section-head"><h2>Keys FiveM Internal</h2><button class="button danger small" id="delete-fivem">Excluir keys (somente não vinculadas)</button></div><p>Licenças separadas para o loader.</p><form class="batch-form" id="create-fivem"><input aria-label="Quantidade" id="count-fivem" max="10000" min="1" required="" type="number" value="1"/><input id="label-fivem" maxlength="100" placeholder="Identificação"/><input aria-label="Validade" id="days-fivem" max="87600" min="1" placeholder="Validade" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit-fivem"><option value="days">Dias</option><option value="hours">Horas</option></select><button class="button primary">Gerar keys FiveM Internal</button></form><output id="newkeys-fivem"></output><button class="button ghost" id="copy-fivem">Copiar keys</button><div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows-fivem"></tbody></table><div class="empty" hidden="" id="empty-fivem">Nenhuma key FiveM.</div></div></section><section class="card reset-card" id="resets">
-<div class="section-head"><div><h2>Pedidos de reset de HWID</h2><p>Solicitações feitas por contas vinculadas em um novo computador</p></div><select id="reset-filter"><option value="pending">Pendentes</option><option value="all">Todos</option><option value="approved">Aprovados</option><option value="rejected">Recusados</option></select></div>
-<div class="reset-list" id="reset-list"><div class="empty">Nenhum pedido neste filtro.</div></div>
-</section>
-</main>
+<div class="mobile-overlay hidden" id="mobile-overlay"></div>
+<div id="login-screen" class="login-screen"><div class="login-card glass"><div class="login-logo"><span>C</span><div><b>COLLINS</b><small>CONTROL CENTER</small></div></div><div class="login-icon"><svg><use href="#i-shield"/></svg></div><span class="section-kicker">ACESSO RESTRITO</span><h1>Seu centro de<br><span class="gradient-text">comando.</span></h1><p>Entre com seu token administrativo para gerenciar as licenças de todos os produtos.</p><form id="login-form"><label for="login-token">TOKEN ADMINISTRATIVO</label><div class="login-input"><svg><use href="#i-key"/></svg><input type="password" id="login-token" autocomplete="off" placeholder="Cole seu token aqui..." required minlength="32"><button type="button" id="toggle-token" aria-label="Mostrar ou ocultar token"><svg><use href="#i-eye"/></svg></button></div><button class="btn btn-primary login-submit" type="submit">Entrar no painel <svg><use href="#i-arrow"/></svg></button></form><div id="login-error" class="login-error" role="alert"></div><div class="login-footer"><svg><use href="#i-shield"/></svg> Sessão protegida por cookie HttpOnly</div></div></div>
+<div id="modal-backdrop" class="modal-backdrop hidden">
+ <section class="modal glass" id="create-modal" role="dialog" aria-modal="true" aria-labelledby="create-title" hidden><div class="modal-head"><div><span class="section-kicker">GERAÇÃO DE LICENÇAS</span><h2 id="create-title">Criar novas keys <span>✦</span></h2></div><button class="icon-button modal-close" aria-label="Fechar"><svg><use href="#i-close"/></svg></button></div><form id="create-form"><div class="form-grid"><label>PRODUTO<select id="create-product" required><option value="roblox_remote">Remote / Roblox</option><option value="freefire">Free Fire</option><option value="fivem_internal">FiveM Internal</option><option value="fivem_external">FiveM External</option></select></label><label>QUANTIDADE<input id="create-count" type="number" min="1" max="100" value="1" required></label><label class="full">IDENTIFICAÇÃO / CLIENTE<input id="create-label" maxlength="100" placeholder="Ex.: Cliente premium" autocomplete="off"></label><label>VALIDADE<input id="create-duration" type="number" min="1" max="87600" value="30" required></label><label>UNIDADE<select id="create-unit"><option value="days">Dias</option><option value="hours">Horas</option></select></label></div><div class="duration-presets"><span>ATALHOS</span><button type="button" data-hours="24">1 dia</button><button type="button" data-hours="168">7 dias</button><button type="button" data-hours="720" class="is-active">30 dias</button><button type="button" data-hours="2160">90 dias</button><button type="button" data-hours="8760">1 ano</button></div><div class="modal-hint"><svg><use href="#i-clock"/></svg> A validade começa quando o usuário ativa a key.</div><button type="submit" class="btn btn-primary wide-button" id="create-submit"><svg><use href="#i-spark"/></svg> Gerar licenças</button></form><div class="generate-result hidden" id="generate-result"><div class="result-heading"><strong>Keys geradas com sucesso</strong><span class="success-pill">Concluído</span></div><textarea id="generated-keys" rows="5" readonly aria-label="Keys geradas"></textarea><button class="btn btn-outline wide-button" id="copy-generated"><svg><use href="#i-copy"/></svg> Copiar todas as keys</button></div></section>
+ <section class="modal account-modal glass" id="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title" hidden><div class="modal-head"><div><span class="section-kicker">GESTÃO DE CONTAS</span><h2 id="account-title">Gerenciar usuário</h2></div><button class="icon-button modal-close" aria-label="Fechar"><svg><use href="#i-close"/></svg></button></div><div class="account-summary" id="account-summary"></div><div class="form-grid"><label class="full">NOVO NOME DE USUÁRIO<input id="account-username" autocomplete="off" maxlength="40"></label><button class="btn btn-outline" id="account-rename">Salvar nome</button><button class="btn btn-outline" id="account-reset-hwid">Liberar HWID</button><label class="full">NOVA SENHA TEMPORÁRIA<input id="account-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Mínimo 8 caracteres"></label><button class="btn btn-outline full" id="account-password-save">Redefinir senha</button></div><p class="modal-hint"><svg><use href="#i-shield"/></svg> Mudanças em credenciais exigem confirmação e ficam registradas no histórico.</p></section>
 </div>
-
+<div class="drawer-scrim hidden" id="drawer-scrim"></div>
+<aside class="detail-drawer" id="detail-drawer" aria-label="Detalhes da licença" aria-hidden="true"><div class="drawer-head"><div><span class="section-kicker">DETALHES DA LICENÇA</span><h2 id="detail-title">Key #</h2></div><button class="icon-button" id="drawer-close" aria-label="Fechar detalhes"><svg><use href="#i-close"/></svg></button></div><div class="drawer-main"><span id="detail-product" class="soft-tag"></span><div class="detail-key"><span>CHAVE DE ACESSO</span><div><code id="detail-key-value"></code><button class="icon-button" id="detail-copy" title="Copiar key" aria-label="Copiar key"><svg><use href="#i-copy"/></svg></button></div></div><div class="detail-info" id="detail-info"></div><div class="detail-actions" id="detail-actions"></div></div></aside>
+<input type="file" id="restore-file" accept=".enc,application/octet-stream" hidden>
+<div class="toast-stack" id="toast-stack" aria-live="polite"></div>
 </body></html>

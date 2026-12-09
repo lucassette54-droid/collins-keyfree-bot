@@ -5,7 +5,7 @@ import {dirname,join} from 'node:path';
 import {register,login,validateSession,Failure} from './auth.mjs';
 import {bootstrapSchema} from './schema-init.mjs';
 import {collectBackup,encryptBackup,decryptBackup,restoreBackup} from './backup.mjs';
-import {validProduct,products,newKey,sha,encrypt,decrypt,secureEqual,token,checkToken} from './security.mjs';
+import {validProduct,products,newKey,sha,encrypt,decrypt,secureEqual,token,checkToken,digestPassword} from './security.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const SCHEMA='collins_hub_private';
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'application/javascript; charset=utf-8'};
@@ -14,7 +14,7 @@ const attempts=new Map();
 const baseHeaders={
  'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
  'Referrer-Policy':'no-referrer','Cross-Origin-Resource-Policy':'same-origin',
- 'Content-Security-Policy':"default-src 'none'; base-uri 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'"
+ 'Content-Security-Policy':"default-src 'none'; base-uri 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"
 };
 const send=(res,status,data,headers={})=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store',...headers});res.end(JSON.stringify(data));};
 function throttle(req,limit=15){const ip=req.socket.remoteAddress||'unknown',key=ip+':'+(req.url||'');const now=Date.now();const old=attempts.get(key);const x=(!old||old.until<=now)?{n:0,until:now+60_000}:old;x.n++;attempts.set(key,x);if(attempts.size>5000)for(const [k,v] of attempts)if(v.until<now)attempts.delete(k);if(x.n>limit)throw new Failure(429,'RATE_LIMIT','Muitas tentativas.');}
@@ -72,6 +72,41 @@ export async function adminAction(pool,b){
   await db.query('COMMIT');return {ok:true};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
 }
+export async function adminAccountAction(pool,b){
+ const product=checkProd(b.product),id=Number(b.id),action=String(b.action||'');
+ if(!Number.isSafeInteger(id)||id<1)throw new Failure(400,'INVALID_ACCOUNT_ID');
+ if(!['rename','set-password','reset-device'].includes(action))throw new Failure(400,'ACTION_UNSUPPORTED');
+ let username=null,hash=null;
+ if(action==='rename'){
+  username=String(b.username||'').trim().toLowerCase();
+  if(!/^[a-z0-9_.-]{3,40}$/.test(username))throw new Failure(400,'INVALID_USERNAME','Nome de usuário inválido.');
+ }
+ if(action==='set-password'){
+  if(typeof b.password!=='string'||b.password.length<8||b.password.length>128)throw new Failure(400,'INVALID_PASSWORD','A senha precisa ter de 8 a 128 caracteres.');
+  hash=digestPassword(b.password);
+ }
+ const db=await pool.connect();
+ try{
+  await db.query('BEGIN');
+  const q=await db.query('SELECT a.id,a.username,a.key_id FROM '+SCHEMA+'.accounts a WHERE a.id=$1 AND a.product=$2 FOR UPDATE',[id,product]);
+  if(!q.rowCount)throw new Failure(404,'ACCOUNT_NOT_FOUND');
+  const old=q.rows[0];
+  if(action==='rename')await db.query('UPDATE '+SCHEMA+'.accounts SET username=$2 WHERE id=$1',[id,username]);
+  else if(action==='set-password')await db.query('UPDATE '+SCHEMA+'.accounts SET password_hash=$2 WHERE id=$1',[id,hash]);
+  else{
+   await db.query('UPDATE '+SCHEMA+'.accounts SET hwid_hash=NULL WHERE id=$1',[id]);
+   await db.query("UPDATE "+SCHEMA+".reset_requests SET state='approved',decided_at=now() WHERE account_id=$1 AND state='pending'",[id]);
+  }
+  const event=action==='rename'?'account_rename':action==='set-password'?'account_password_reset':'account_device_reset';
+  await db.query('INSERT INTO '+SCHEMA+'.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)',[product,old.key_id,event,JSON.stringify(action==='rename'?{from:old.username,to:username}:{account_id:id})]);
+  await db.query('COMMIT');
+  return {ok:true,action,accountId:id};
+ }catch(e){
+  await db.query('ROLLBACK').catch(()=>{});
+  if(e.code==='23505')throw new Failure(409,'USERNAME_USED','Este usuário já existe neste produto.');
+  throw e;
+ }finally{db.release();}
+}
 export async function issueKeys(pool,b,secret){const product=checkProd(b.product),count=Number(b.count),hours=Number(b.hours),label=String(b.label||'').trim();if(!Number.isSafeInteger(count)||count<1||count>100||!Number.isSafeInteger(hours)||hours<1||hours>87600||label.length>100)throw new Failure(400,'INVALID_INPUT','Máximo 100 keys por lote; validade de 1 até 87.600 horas.');const db=await pool.connect(),out=[];try{await db.query('BEGIN');for(let j=0;j<count;j++){const key=newKey(),h=sha(key),enc=encrypt(key,secret);const r=await db.query(`INSERT INTO ${SCHEMA}.keys(product,key_hash,key_ciphertext,label,duration_seconds) VALUES($1,$2,$3,$4,$5) RETURNING id`,[product,h,enc,label,hours*3600]);out.push({id:r.rows[0].id,key});}await db.query(`INSERT INTO ${SCHEMA}.audit(product,action,details) VALUES($1,'generate',$2)`,[product,JSON.stringify({count,hours,label})]);await db.query('COMMIT');return {ok:true,product,keys:out};}catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}}
 export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',encSecret=process.env.KEY_ENC_SECRET||'',authSecret=process.env.AUTH_SECRET||''}={}){
  return async(req,res)=>{
@@ -121,6 +156,34 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
     catch(e){console.error('COLLINS_RESTORE_REJECTED',e?.message||'unknown');throw new Failure(409,'RESTORE_FAILED','Arquivo inválido, segredo diferente ou banco de destino não está vazio.');}
     return send(res,200,{ok:true,restored:counts});
    }
+   if(req.method==='GET'&&pathname==='/api/admin/accounts'){
+    const raw=new URL(req.url,'http://local').searchParams.get('product');
+    const product=raw&&raw!=='all'?checkProd(raw):null;
+    const q=await pool.query('SELECT a.id,a.product,a.key_id,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,a.created_at,a.last_login_at,k.label AS license_label,k.expires_at,k.revoked_at FROM '+SCHEMA+'.accounts a JOIN '+SCHEMA+'.keys k ON k.id=a.key_id AND k.product=a.product WHERE ($1::text IS NULL OR a.product=$1) ORDER BY a.id DESC LIMIT 3000',[product]);
+    return send(res,200,{ok:true,accounts:q.rows});
+   }
+   if(req.method==='POST'&&pathname==='/api/admin/accounts/action'){
+    throttle(req,120);const b=await body(req);return send(res,200,await adminAccountAction(pool,b));
+   }
+   if(req.method==='GET'&&pathname==='/api/admin/activity'){
+    const raw=new URL(req.url,'http://local').searchParams.get('product');
+    const product=raw&&raw!=='all'?checkProd(raw):null;
+    const q=await pool.query('SELECT id,product,key_id,action,created_at,details FROM '+SCHEMA+'.audit WHERE ($1::text IS NULL OR product=$1) ORDER BY id DESC LIMIT 200',[product]);
+    return send(res,200,{ok:true,events:q.rows});
+   }
+   if(req.method==='POST'&&pathname==='/api/admin/keys/bulk'){
+    throttle(req,80);
+    const b=await body(req),product=checkProd(b.product);
+    const allow=['revoke','unban','rename','extend','set-expiry','reset-device','delete'];
+    if(!allow.includes(b.action)||!Array.isArray(b.ids)||!b.ids.length||b.ids.length>100||b.ids.some(id=>!Number.isSafeInteger(id)||id<1)||new Set(b.ids).size!==b.ids.length)
+     throw new Failure(400,'INVALID_BULK_REQUEST','Selecione até 100 IDs únicos e uma operação válida.');
+    let done=0;const errors=[];
+    for(const id of b.ids){
+     try{await adminAction(pool,{product,id,action:b.action,label:b.label,hours:b.hours});done++;}
+     catch(e){errors.push({id,error:e instanceof Failure?e.code:'INTERNAL_ERROR'});}
+    }
+    return send(res,200,{ok:errors.length===0,done,failed:errors.length,errors});
+   }
    if(req.method==='GET'&&pathname==='/api/admin/stats'){
     const q=await pool.query(`SELECT product,count(*)::integer AS total,count(*) FILTER(WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()))::integer AS active,count(*) FILTER(WHERE activated_at IS NOT NULL)::integer AS bound FROM ${SCHEMA}.keys GROUP BY product`);
     const resets=await pool.query(`SELECT count(*)::integer AS pending FROM ${SCHEMA}.reset_requests WHERE state='pending'`);
@@ -132,7 +195,9 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
     return send(res,200,{ok:true,licenses:q.rows.map(({key_ciphertext,...r})=>({...r,key:decrypt(key_ciphertext,encSecret)}))});
    }
    if(req.method==='GET'&&pathname==='/api/admin/resets'){
-    const q=await pool.query(`SELECT r.id,r.created_at,a.username,a.product,k.id AS key_id FROM ${SCHEMA}.reset_requests r JOIN ${SCHEMA}.accounts a ON a.id=r.account_id JOIN ${SCHEMA}.keys k ON k.id=a.key_id WHERE r.state='pending' ORDER BY r.created_at DESC LIMIT 100`);
+    const state=new URL(req.url,'http://local').searchParams.get('state')||'pending';
+    if(!['pending','approved','rejected','all'].includes(state))throw new Failure(400,'INVALID_RESET_STATE');
+    const q=await pool.query('SELECT r.id,r.created_at,r.decided_at,r.state,a.username,a.product,k.id AS key_id FROM '+SCHEMA+'.reset_requests r JOIN '+SCHEMA+'.accounts a ON a.id=r.account_id JOIN '+SCHEMA+".keys k ON k.id=a.key_id WHERE ($1::text='all' OR r.state=$1) ORDER BY r.id DESC LIMIT 300",[state]);
     return send(res,200,{ok:true,requests:q.rows});
    }
    if(req.method==='POST'&&pathname==='/api/admin/keys'){const b=await body(req);return send(res,201,await issueKeys(pool,b,encSecret));}
