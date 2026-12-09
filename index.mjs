@@ -292,9 +292,11 @@ async function completeVisualReview({id,userId,hash,evidence}){
                       ELSE 2 END,id DESC LIMIT 100`,
       [BUCKET,userId,hash,evidence.image_content_hash||'',evidence.ocr_fingerprint||'']
     );
-    evidence={...evidence,...screenReuseVerdict({
+    // Mutate the caller's evidence as well, so the Discord embed displays the
+    // security verdict that is persisted to the database.
+    Object.assign(evidence,screenReuseVerdict({
       evidence,otherRequests:previous.rows,originalHash:hash
-    })};
+    }));
     const decision=decideVisualReview(evidence);
     // Conditional update ensures stale OCR work cannot approve a replaced image.
     const updated=await db.query(
