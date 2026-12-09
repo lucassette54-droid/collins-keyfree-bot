@@ -186,3 +186,12 @@ test('Passagem OCR com erro depois de uma leitura continua sem inventar autoriza
   assert.equal(result.passes,2);
   assert.equal(evaluateOCRText(result).status,'uncertain');
 });
+
+test('OCR não perde botão Inscrito por confusões comuns de 0/1 ou um i ausente',()=>{
+  for(const button of ['Inscrit0','Inscr1to','Inscrto','Subscr1bed']){
+    const result=evaluateOCRText({text:'@CollinsStore-t1r\n'+button,confidence:88});
+    assert.equal(result.status,'visual_match',button);
+  }
+  assert.equal(evaluateOCRText({text:'@CollinsStore-t1r Inscrever-se',confidence:95}).status,'not_subscribed');
+  assert.equal(evaluateOCRText({text:'Collins Store Inscrit0',confidence:99}).status,'uncertain');
+});

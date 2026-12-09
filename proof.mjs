@@ -153,8 +153,8 @@ function normalizeText(value){
 function normalizeCompact(value){return normalizeText(value).replace(/[^a-z0-9]/g,'');}
 const BUTTON_STATES=[
   // Already subscribed, across several common languages and scripts.
-  {language:'pt',state:'subscribed',words:['inscrito','inscrita','inscritos']},
-  {language:'en',state:'subscribed',words:['subscribed']},
+  {language:'pt',state:'subscribed',words:['inscrito','inscrita','inscritos','inscrit0','inscr1to','inscrto']},
+  {language:'en',state:'subscribed',words:['subscribed','subscr1bed','subscrlbed']},
   {language:'es',state:'subscribed',words:['suscrito','suscrita']},
   {language:'fr',state:'subscribed',words:['abonne','abonnee']},
   {language:'de',state:'subscribed',words:['abonniert']},
@@ -231,7 +231,7 @@ export async function analyzeSubscriptionEvidence({
 }={}){
   const fallback=(reason)=>({status:'unavailable',state:'unknown',
     channel_identity:'weak_or_missing',language:'indeterminado',button_text:'',
-    confidence:0,cues:[],reason,needs_manual_review:true,review_passes:0,engine:'ocr_local',ocr_revision:'focused_v3'});
+    confidence:0,cues:[],reason,needs_manual_review:true,review_passes:0,engine:'ocr_local',ocr_revision:'focused_v4'});
   if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>MAX_IMAGE_BYTES||!MIME_TYPES.has(mimeType))
     return fallback('Imagem vazia, grande ou incompatível.');
   try{
@@ -239,7 +239,7 @@ export async function analyzeSubscriptionEvidence({
     if(!recognized||typeof recognized.text!=='string'||!recognized.text.trim())
       return fallback('Não consegui ler texto no print.');
     const result=evaluateOCRText(recognized);
-    return {...result,review_passes:Math.max(1,Math.min(3,Number(recognized.passes)||1)),ocr_revision:'focused_v3'};
+    return {...result,review_passes:Math.max(1,Math.min(3,Number(recognized.passes)||1)),ocr_revision:'focused_v4'};
   }catch(err){
     console.warn('Falha no OCR local:',err?.message||String(err));
     return fallback('OCR indisponível ou sobrecarregado. Reenvie o print após a recuperação do serviço.');
