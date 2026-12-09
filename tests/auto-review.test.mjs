@@ -106,3 +106,10 @@ test('o checker não libera key sem a triagem antifraude no banco',async()=>{
   assert.ok(s.includes('...inspectProofImage(proof,mimeType)'));
   assert.ok(s.includes('...inspectProofImage(bytes,mime)'));
 });
+
+test('aviso Discord exibe o motivo antifraude além de armazená-lo no banco',async()=>{
+  const s=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(s.includes('Object.assign(evidence,screenReuseVerdict({'));
+  assert.ok(s.includes("**Segurança:**"));
+  assert.ok(s.includes("'⚠️ REVISÃO DE SEGURANÇA'"));
+});
