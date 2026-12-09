@@ -101,7 +101,7 @@ test('clique direito e slash são exclusivos do dono e marcam a imagem original'
   assert.ok(code.includes('manuallyApproveMessage(i.targetMessage,i.user.id)'));
   assert.ok(code.includes("message?.channelId!==channel.id"));
   assert.ok(code.includes('message.author?.bot'));
-  assert.ok(code.includes('await markApprovedMessage(message,result.id,!result.wasApproved)'));
+  assert.ok(code.includes('await markApprovedMessage(message,result.id,!result.wasApproved,reviewerId)'));
   assert.ok(code.includes("await message.react('✅')"));
   assert.ok(code.includes('ON CONFLICT (discord_user) WHERE status='));
   assert.ok(code.includes('WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='));
