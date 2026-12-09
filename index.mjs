@@ -7,6 +7,7 @@ import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICA
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel,warmLocalOCR} from './proof.mjs';
 import {decideVisualReview,reviewReply} from './auto-review.mjs';
 import {isDiscordId,parseVerificationId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from './manual-verification.mjs';
+import {BOT_NOTICE_TTL_MS,sweepBotNotices} from './message-cleanup.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
@@ -362,7 +363,7 @@ async function originalMessageForRequest(request,channel){
 }
 // Replies to normal Discord messages cannot be ephemeral.
 // Delete only the bot's replies; the original screenshot and its reaction remain.
-const PROOF_REPLY_TTL_MS=60_000;
+const PROOF_REPLY_TTL_MS=BOT_NOTICE_TTL_MS;
 const KEY_DM_MAX_TTL_MS=60*60_000;
 const scheduledReplyIds=new Set();
 function scheduleTemporaryReplyDeletion(sent,delayMs=PROOF_REPLY_TTL_MS){
@@ -383,18 +384,29 @@ async function sendTemporaryDM(user,payload,delayMs=PROOF_REPLY_TTL_MS){
   scheduleTemporaryReplyDeletion(sent,delayMs);
   return sent;
 }
-async function cleanupOldBotMessages(){
-  const {guild}=await accessContext();
-  const channels=await guild.channels.fetch();
-  for(const channel of channels.values()){
-    if(!channel?.isTextBased()||!channel.messages?.fetch)continue;
-    try{
-      const recent=await channel.messages.fetch({limit:100});
-      for(const message of recent.values()){
-        if(message.author?.id===client.user.id&&!isLegacyPanel(message))
-          scheduleTemporaryReplyDeletion(message);
-      }
-    }catch(err){console.warn('Não foi possível limpar mensagens antigas em #'+channel.name+':',err?.code||err?.message);}
+let cleanupBusy=false;
+async function cleanupOldBotMessages({onlyProof=false,deep=false}={}){
+  if(cleanupBusy)return;
+  cleanupBusy=true;
+  try{
+    const {guild}=await accessContext();
+    const channels=await guild.channels.fetch();
+    for(const channel of channels.values()){
+      if(!channel?.isTextBased()||!channel.messages?.fetch)continue;
+      if(onlyProof&&channel.name!=='liberar-acesso')continue;
+      try{
+        const {deleted}=await sweepBotNotices({
+          channel,botId:client.user.id,
+          isPermanent:isLegacyPanel,
+          ttlMs:PROOF_REPLY_TTL_MS,
+          pages:deep?5:1,
+          onDeleteError:err=>console.warn('Não removi mensagem no canal '+channel.name+':',err?.code||err?.message||String(err))
+        });
+        if(deleted)console.log('Avisos temporários removidos de #'+channel.name+': '+deleted);
+      }catch(err){console.warn('Falha na limpeza de #'+channel.name+':',err?.code||err?.message||String(err));}
+    }
+  }finally{
+    cleanupBusy=false;
   }
 }
 async function temporaryProofReply(message,payload){
@@ -536,7 +548,11 @@ client.once('ready',()=>{
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
-    await cleanupOldBotMessages().catch(e=>console.warn('Falha ao limpar mensagens antigas:',e.message));
+    await cleanupOldBotMessages({deep:true}).catch(e=>console.warn('Falha ao limpar mensagens antigas:',e.message));
+    // Reinícios do Render perdem timeouts antigos. A limpeza recorrente recupera
+    // avisos que ficaram para trás e não depende do evento messageCreate.
+    setInterval(()=>void cleanupOldBotMessages({onlyProof:true}).catch(e=>console.warn('Limpeza de #liberar-acesso:',e.message)),5_000).unref();
+    setInterval(()=>void cleanupOldBotMessages().catch(e=>console.warn('Limpeza dos avisos:',e.message)),30_000).unref();
     await retryRecentOcrFailures().catch(e=>console.warn('Não foi possível reabrir OCR inconclusivo:',e.message));
     setInterval(runOldReview,60000).unref();
     void runOldReview();
