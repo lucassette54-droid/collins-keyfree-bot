@@ -1,0 +1,107 @@
+# Render Blueprint for FIVE SEPARATE SERVICES.
+# Requires connecting private GitHub repository to Render first.
+services:
+  - type: web
+    name: collins-licenses-admin
+    runtime: node
+    plan: free
+    region: ohio
+    repo: https://github.com/lucassette54-droid/collins-keyfree-bot
+    branch: main
+    rootDir: license-hub
+    buildCommand: npm ci --ignore-scripts
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: PRODUCT_SCOPE
+        value: admin
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: KEY_ENC_SECRET
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: ADMIN_SESSION_SECRET
+        sync: false
+  - type: web
+    name: collins-licenses-remote
+    runtime: node
+    plan: free
+    region: ohio
+    repo: https://github.com/lucassette54-droid/collins-keyfree-bot
+    branch: main
+    rootDir: license-hub
+    buildCommand: npm ci --ignore-scripts
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: PRODUCT_SCOPE
+        value: roblox_remote
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+  - type: web
+    name: collins-licenses-freefire
+    runtime: node
+    plan: free
+    region: ohio
+    repo: https://github.com/lucassette54-droid/collins-keyfree-bot
+    branch: main
+    rootDir: license-hub
+    buildCommand: npm ci --ignore-scripts
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: PRODUCT_SCOPE
+        value: freefire
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+  - type: web
+    name: collins-licenses-fivem-internal
+    runtime: node
+    plan: free
+    region: ohio
+    repo: https://github.com/lucassette54-droid/collins-keyfree-bot
+    branch: main
+    rootDir: license-hub
+    buildCommand: npm ci --ignore-scripts
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: PRODUCT_SCOPE
+        value: fivem_internal
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
+  - type: web
+    name: collins-licenses-fivem-external
+    runtime: node
+    plan: free
+    region: ohio
+    repo: https://github.com/lucassette54-droid/collins-keyfree-bot
+    branch: main
+    rootDir: license-hub
+    buildCommand: npm ci --ignore-scripts
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: PRODUCT_SCOPE
+        value: fivem_external
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        sync: false
