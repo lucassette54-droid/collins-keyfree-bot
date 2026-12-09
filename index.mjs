@@ -413,9 +413,10 @@ async function manuallyApproveMessage(message,reviewerId){
     requestId=q.rows[0].id;
   }
   const result=await approveStoredProof(requestId,reviewerId,message);
-  await markApprovedMessage(message,result.id,!result.wasApproved);
+  const marked=await markApprovedMessage(message,result.id,!result.wasApproved);
   return result.wasApproved?'✅ O pedido #'+result.id+' já estava aprovado. Cargo conferido.':
-    '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'> e print marcado.';
+    '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'>.'+
+    (marked?' Print original marcado com ✅.':' Não consegui adicionar a reação no print. Confira a permissão Adicionar reações.');
 }
 async function manuallyApproveById(rawId,reviewerId){
   if(!isDiscordId(rawId))throw Error('Informe um ID de usuário ou mensagem válido do Discord.');
@@ -431,9 +432,11 @@ async function manuallyApproveById(rawId,reviewerId){
   const request=q.rows[0];
   const original=await originalMessageForRequest(request,channel);
   const result=await approveStoredProof(request.id,reviewerId,original);
-  if(original)await markApprovedMessage(original,result.id,!result.wasApproved);
+  const marked=original?await markApprovedMessage(original,result.id,!result.wasApproved):false;
   return '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'>.'+
-    (original?' Print original marcado com ✅.':' Não foi possível localizar o print original para reagir.');
+    (marked?' Print original marcado com ✅.':original?
+      ' Não consegui reagir ao print original. Confira Adicionar reações.':
+      ' Não foi possível localizar o print original para reagir.');
 }
 
 async function createProofRequest(userId,attachment,message=null){
