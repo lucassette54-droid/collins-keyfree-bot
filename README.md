@@ -105,3 +105,26 @@ A resposta pode aparecer amarela (imagem duvidosa, análise indisponível) ou ve
 - Durante o início do bot, ele também tenta atribuir o cargo exigido ao proprietário. Para funcionar, ele precisa de **Gerenciar Cargos**, com seu cargo acima do cargo a ser entregue, além de **Gerenciar Canais** nas duas salas. Se falhar, os comandos de diagnóstico indicam o motivo.
 
 A proteção de geração permanece ativa: **sem o cargo e visibilidade efetiva dos dois canais, nenhuma key é enviada**, mesmo que alguém consiga visualizar um botão antigo. Não existe exceção oculta para o proprietário.
+
+## Checker multilíngue e identificação avançada (09/12/2026)
+
+Ao receber um comprovante pelo comando /liberar, o bot executa análise visual pela API da OpenAI quando OPENAI_API_KEY está configurada no Render. Também aceita imagens enviadas diretamente ao canal se WATCH_CHANNEL_IMAGES=true e Message Content Intent estiver habilitada no Discord.
+
+- **Vários idiomas:** interpreta o estado do botão do YouTube em português, inglês, espanhol, francês, alemão, italiano, japonês, coreano, chinês, russo, árabe e outras línguas. Não depende de uma lista fixa de traduções.
+- **Nome exibido diferente:** procura primeiro o @handle original @CollinsStore-t1r. Se ele não aparece, exige pelo menos dois sinais visuais independentes da identidade (por exemplo, logotipo e banner) e confiança muito alta, sem aceitar só o nome exibido.
+- **Segunda análise:** na ausência de handle, uma segunda avaliação confere o resultado antes de marcar verde. Configuração VISION_SECOND_PASS=true (padrão). Desativar diminui custo e latência, mas reduz essa conferência extra.
+- **Auditoria estruturada:** armazena no banco privado o estado visual, idioma, botão reconhecido, sinais, motivo, confiança visual e número de análises em keyfree_private.requests.visual_evidence. Não armazena os pixels dentro desse JSON.
+- **Verde:** print visualmente compatível. **Vermelho:** botão de não inscrito associado ao canal reconhecido. **Amarelo:** identidade, estado ou imagem ambíguos. **Cinza:** análise indisponível, inclusive sem OPENAI_API_KEY.
+- **Moderação:** mesmo verde NÃO comprova a inscrição real. Prints são manipuláveis e reutilizáveis. Nenhuma key ou cargo é liberado automaticamente pela análise; a equipe precisa aprovar com /revisar.
+- **Painel do proprietário:** /pendentes passa a mostrar idioma, identidade do canal e texto do botão, além do link da imagem. Os detalhes aparecem no embed do comprovante.
+
+Uma comprovação verdadeira da inscrição exigiria OAuth 2.0 com consentimento individual e YouTube Data API subscriptions.list(mine=true), comparando o ID real do canal. Essa integração não foi criada e não pode ser substituída por um screenshot.
+
+### Variáveis da hospedagem
+
+- OPENAI_API_KEY: segredo necessário para a análise.
+- OPENAI_VISION_MODEL: opcional, padrão gpt-4.1-mini, modelo com visão e Structured Outputs.
+- VISION_SECOND_PASS=true: mantém a segunda revisão conservadora para canais com nome/handle não visíveis.
+- WATCH_CHANNEL_IMAGES=true: opcional, imagens publicadas sem /liberar. Exige Message Content Intent no Discord Developer Portal.
+
+Imagens de usuários são enviadas à API de visão, portanto informe essa prática nas regras de privacidade do servidor. O código é publicado no GitHub, mas o Render do bot ainda precisa estar conectado e configurado para ativar a análise em produção.
