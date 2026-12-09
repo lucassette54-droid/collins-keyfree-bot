@@ -38,7 +38,6 @@ O pacote de OCR e o motor WebAssembly podem baixar os modelos de idioma pela int
 - /estoque: mostra saldo External FiveM.
 - /painel: mantém um botão **Gerar Key Free External**.
 - /key: gera key se o usuário tiver cargo e acesso aos dois canais.
-- /resgatar: tenta reenviar uma key ativa por DM.
 
 Cada key dura uma hora. Outra pode ser gerada duas horas depois da emissão anterior, ou seja, uma hora após o vencimento normal.
 
@@ -64,11 +63,11 @@ A partir de 09/12/2026, **o cargo Discord e as permissões dos canais não basta
 - `status='approved'`;
 - `resolved_at` preenchido após revisão da equipe.
 
-Sem os quatro requisitos, o botão de geração, `/key` e `/resgatar` retornam **ACESSO NEGADO** sem entregar chaves. O proprietário também não tem exceção; o cargo não é mais atribuído automaticamente ao iniciar o bot. `/corrigir-meu-acesso` só pode restaurar o cargo se o pedido já estiver aprovado.
+Sem os quatro requisitos, o botão de geração e `/key` retornam **ACESSO NEGADO** sem entregar chaves. O proprietário também não tem exceção; o cargo não é mais atribuído automaticamente ao iniciar o bot. `/corrigir-meu-acesso` só pode restaurar o cargo se o pedido já estiver aprovado.
 
 Uma proteção adicional em PostgreSQL impede que processos antigos emitam novas keys para usuários sem aprovação: há gatilhos em `keyfree_private.stock` e `keyfree_private.claims`. Instalações existentes precisam executar `migrations/20261209_verified_claim_and_resend_limit.sql` (migração já aplicada no Supabase conectado).
 
-**Cliques repetidos não enviam novamente a key ativa.** Se o usuário já recebeu uma key, o botão informa que ela continua válida. Para recuperar uma DM perdida, há `/resgatar`, limitado a **1 reenvio por minuto** no banco. A emissão de novas keys continua com validade de **1 hora** e intervalo de **2 horas** a partir da geração anterior.
+**Cliques repetidos não enviam novamente a key ativa.** Se o usuário já recebeu uma key, o botão informa que ela continua válida. Para recuperar uma DM perdida, procure a equipe. Novas keys seguem com validade de **1 hora** e intervalo de **2 horas** a partir da geração anterior.
 
 Um pedido pode ser aprovado automaticamente quando a leitura OCR é suficientemente clara e o @handle oficial está visível. A imagem **não representa prova real da inscrição**. A equipe ainda pode usar `/revisar` em casos recusados erroneamente. O banco continua exigindo um registro `approved` antes de emitir keys.
 
@@ -103,7 +102,7 @@ A partir desta revisão, **nenhum print deve ficar indefinidamente parado em sta
 - **Na imagem**: clique com o botão direito na mensagem original da pessoa em **#liberar-acesso** → **Apps** → **Verificar print**. Somente o proprietário configurado no `OWNER_ID` pode aprovar.
 - **Pelo ID**: use `/verificar id:<ID do usuário ou mensagem>` dentro do servidor. Uma mensagem encontrada em #liberar-acesso valida a própria foto; um ID de usuário usa o comprovante mais recente da pessoa.
 - Se o watcher estiver desligado, o menu de contexto pode registrar a imagem válida antes de aprovar. Não aceita mensagens sem imagem.
-- O bot atribui o **cargo**, grava `approved` no banco, reage com ✅ no print e responde na própria mensagem. Sem acesso à mensagem antiga, informa que não foi possível marcá-la.
+- O bot atribui o **cargo**, grava `approved` no banco, reage com ✅ no print e responde **✅ PRINT APROVADO**, exibindo **Aprovado por: @responsável**. Sem acesso à mensagem antiga, informa que não foi possível marcá-la.
 - Não entrega key diretamente. A pessoa ainda precisa passar pelas regras do botão de geração, duração e cooldown.
 - Para marcar a imagem o bot precisa de **Ver canal**, **Ler histórico**, **Enviar mensagens** e **Adicionar reações**. Para aprovar precisa de **Gerenciar Cargos** e cargo acima do cargo liberado.
 
@@ -114,3 +113,7 @@ O OCR tenta ler página completa, texto esparso e regiões do cabeçalho. Se nã
 ### Comando /verificar visível ao proprietário
 
 O comando `/verificar` e o menu **Apps → Verificar print** não exigem mais o filtro Discord **Gerenciar Servidor** para aparecer. Somente o proprietário definido em `OWNER_ID` pode executá-los; outras pessoas recebem acesso negado. Use `/verificar id:16` para o pedido #16, ou informe um ID de usuário ou de mensagem. É necessário atualizar o bot no Render para republicar os comandos no Discord.
+
+### Respostas temporárias no #liberar-acesso
+
+As respostas públicas do checker, tanto as análises de imagem quanto o aviso **✅ PRINT APROVADO**, são apagadas **60 segundos** após serem enviadas. A mensagem original do usuário e a reação ✅ permanecem no canal. Comandos com respostas privadas, como `/verificar` e `/liberar`, continuam privados; o Discord não permite tornar uma resposta comum a uma imagem *ephemeral*. O prazo de exclusão depende do bot continuar online. O registro da aprovação fica salvo no Supabase.
