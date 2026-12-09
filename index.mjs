@@ -1,14 +1,16 @@
-import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,REST,Routes,ActionRowBuilder,ButtonBuilder,ButtonStyle,PermissionFlagsBits} from 'discord.js';
+import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,REST,Routes,ActionRowBuilder,ButtonBuilder,ButtonStyle,PermissionFlagsBits,EmbedBuilder} from 'discord.js';
 import pg from 'pg';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts} from './core.mjs';
 import {hasRequiredDiscordAccess,ACCESS_DENIED_MESSAGE} from './access.mjs';
+import {analyzeSubscriptionScreenshot,visualStatusLabel} from './proof.mjs';
 
-const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY}=process.env;
+const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,OPENAI_API_KEY,OPENAI_VISION_MODEL='gpt-4.1-mini',WATCH_CHANNEL_IMAGES='false'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
 const cipher=cipherTools(STOCK_ENCRYPTION_KEY),pool=new pg.Pool({connectionString:DATABASE_URL,ssl:{rejectUnauthorized:true},max:5});
-const client=new Client({intents:[GatewayIntentBits.Guilds]});
+const watchImages=WATCH_CHANNEL_IMAGES==='true';
+const client=new Client({intents:[GatewayIntentBits.Guilds,...(watchImages?[GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent]:[])]});
 const GENERATE_CHANNEL_ID='1569115456944738546';
 const ACCESS_ROLE_ID='1580111447965569024';
 const GENERATE_BUTTON_ID='collins_generate_key_v1';
@@ -36,7 +38,9 @@ const commands=[
       .addChoices({name:'Aprovar',value:'approved'},{name:'Recusar',value:'rejected'})),
   new SlashCommandBuilder().setName('pendentes').setDescription('Listar comprovantes pendentes (somente dono)'),
   new SlashCommandBuilder().setName('painel').setDescription('Atualizar o painel de geração (somente dono)'),
-  new SlashCommandBuilder().setName('configurar-acesso').setDescription('Configurar o cargo nos canais (somente dono)')
+  new SlashCommandBuilder().setName('configurar-acesso').setDescription('Configurar o cargo nos canais (somente dono)'),
+  new SlashCommandBuilder().setName('meu-acesso').setDescription('Diagnosticar cargo e visibilidade dos canais'),
+  new SlashCommandBuilder().setName('corrigir-meu-acesso').setDescription('Liberar e diagnosticar o acesso do proprietário (somente dono)')
 ].map(c=>c.toJSON());
 const isOwner=i=>i.user.id===OWNER_ID;
 const timeTag=value=>'<t:'+Math.floor(new Date(value).getTime()/1000)+':R>';
@@ -69,6 +73,26 @@ async function authorized(userId){
     member,roleId:role.id,generationChannel:channel,downloadChannel:download,
     viewChannelPermission:PermissionFlagsBits.ViewChannel
   });
+}
+async function accessDiagnostics(userId){
+  const {guild,role,channel}=await accessContext();
+  const member=await guild.members.fetch(userId).catch(()=>null);
+  const download=await resolveDownloadChannel(guild,channel);
+  const hasRole=Boolean(member?.roles.cache.has(role.id));
+  const canView=target=>Boolean(member&&target?.permissionsFor?.(member)?.has(PermissionFlagsBits.ViewChannel));
+  const genVisible=canView(channel),downloadVisible=canView(download);
+  const allOK=hasRole&&genVisible&&downloadVisible;
+  return {
+    allOK,
+    text:[
+      '**Diagnóstico de acesso External FiveM**',
+      (hasRole?'✅':'❌')+' Cargo obrigatório <@&'+role.id+'>',
+      (genVisible?'✅':'❌')+' Acesso a <#'+channel.id+'>',
+      (downloadVisible?'✅':'❌')+' Acesso ao #download',
+      !download?'⚠️ O bot não achou exatamente um #download na mesma categoria do canal de geração.':'',
+      allOK?'✅ LIBERADO: o botão pode gerar sua key.':'⛔ ACESSO NEGADO: o bot não irá entregar keys até todos os itens acima ficarem verdes.'
+    ].filter(Boolean).join('\n')
+  };
 }
 async function grantAccess(userId){
   const {guild,role}=await accessContext();
@@ -144,30 +168,74 @@ async function ensurePanel(){
   }else await channel.send(panelPayload());
   console.log('Painel External FiveM atualizado.');
 }
+function proofEmbed(id,visual){
+  const visuallyValid=visual==='visual_match';
+  return new EmbedBuilder()
+    .setColor(visuallyValid?0x22c55e:visual==='not_subscribed'?0xdc2626:0xf59e0b)
+    .setTitle(visuallyValid?'✅ CHECKER VERDE: PRINT COMPATÍVEL':visual==='not_subscribed'?'❌ PRINT NÃO CONFIRMADO':'⚠️ PRINT EM REVISÃO')
+    .setDescription(
+      '**Pedido #'+id+'**\n'+visualStatusLabel(visual)+
+      '\n\nA análise é apenas visual. A imagem não comprova que uma conta realmente segue o canal.\n'+
+      '**O cargo só será liberado após aprovação da equipe** pelo comando /revisar.'
+    );
+}
+async function createProofRequest(userId,attachment){
+  const mimeType=(attachment?.contentType||'').split(';')[0].toLowerCase();
+  const proof=await attachmentBytes(attachment,5*1024*1024,['image/png','image/jpeg','image/webp']);
+  const hash=crypto.createHash('sha256').update(proof).digest('hex');
+  const created=await pool.query(
+    "INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket) VALUES($1,$2,$3,'external_fivem') ON CONFLICT DO NOTHING RETURNING id",
+    [userId,attachment.url,hash]);
+  if(!created.rowCount)return null;
+  const id=created.rows[0].id;
+  const visual=await analyzeSubscriptionScreenshot({
+    bytes:proof,mimeType,apiKey:OPENAI_API_KEY,model:OPENAI_VISION_MODEL
+  });
+  await pool.query(
+    'UPDATE keyfree_private.requests SET visual_check=$1,visual_checked_at=now() WHERE id=$2',
+    [visual,id]
+  ).catch(e=>console.warn('Falha ao salvar checker visual:',e.code||e.message));
+  return {id,visual};
+}
 async function submitProof(i){
   if(!i.guildId)return i.editReply('Use /liberar no servidor Collins Store.');
   const {guild}=await accessContext();
   if(i.guildId!==guild.id)return i.editReply('Use /liberar no servidor Collins Store.');
-  if(await authorized(i.user.id))
-    return i.editReply('Seu acesso já está liberado. Consulte #download e #gerar-key-free-external.');
+  if(i.channel?.name!=='liberar-acesso')return i.editReply('Envie seu print com /liberar em #liberar-acesso.');
+  if(await authorized(i.user.id))return i.editReply('Seu acesso já está liberado. Consulte #download e #gerar-key-free-external.');
   const recent=await pool.query("SELECT 1 FROM keyfree_private.requests WHERE discord_user=$1 AND created_at>now()-interval '1 minute' LIMIT 1",[i.user.id]);
   if(recent.rowCount)return i.editReply('Aguarde um minuto antes de reenviar o comprovante.');
-  const a=i.options.getAttachment('print');
-  const proof=await attachmentBytes(a,5*1024*1024,['image/png','image/jpeg','image/webp']);
-  const hash=crypto.createHash('sha256').update(proof).digest('hex');
-  const created=await pool.query(
-    "INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket) VALUES($1,$2,$3,'external_fivem') ON CONFLICT DO NOTHING RETURNING id",
-    [i.user.id,a.url,hash]);
-  if(!created.rowCount)return i.editReply('Print já utilizado ou pedido aguardando análise.');
-  return i.editReply('Comprovante #'+created.rows[0].id+' recebido. Após aprovação, a equipe liberará seu acesso aos canais de download e geração.');
+  const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
+  if(!proof)return i.editReply('Esse print já foi utilizado ou existe um pedido aguardando análise.');
+  return i.editReply({embeds:[proofEmbed(proof.id,proof.visual)]});
 }
+
 client.once('ready',()=>{
   console.log('Bot conectado como '+client.user.tag);
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
+    await grantAccess(OWNER_ID).catch(e=>console.warn('Não foi possível dar o cargo ao proprietário:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
   })().catch(e=>console.error('Falha na inicialização do painel:',e.message));
 });
+// Para prints enviados diretamente ao #liberar-acesso, é preciso ativar
+// Message Content Intent no Discord Developer Portal e WATCH_CHANNEL_IMAGES=true.
+if(watchImages){
+  client.on('messageCreate',async message=>{
+    if(message.author.bot||!message.guild||message.channel?.name!=='liberar-acesso')return;
+    try{
+      const {guild}=await accessContext();
+      if(message.guild.id!==guild.id||!message.attachments.size)return;
+      if(await authorized(message.author.id))return;
+      const recent=await pool.query("SELECT 1 FROM keyfree_private.requests WHERE discord_user=$1 AND created_at>now()-interval '1 minute' LIMIT 1",[message.author.id]);
+      if(recent.rowCount)return;
+      const image=[...message.attachments.values()].find(a=>['image/png','image/jpeg','image/webp'].includes((a.contentType||'').split(';')[0].toLowerCase())&&a.size<=5*1024*1024);
+      if(!image)return;
+      const created=await createProofRequest(message.author.id,image);
+      if(created)await message.reply({embeds:[proofEmbed(created.id,created.visual)],allowedMentions:{repliedUser:false}});
+    }catch(e){console.warn('Falha no checker de print:',e.code||e.message);}
+  });
+}
 client.on('interactionCreate',async i=>{
   if(i.isButton()){
     if(i.customId!==GENERATE_BUTTON_ID&&!i.customId.startsWith('collins_choose_'))return;
@@ -184,7 +252,7 @@ client.on('interactionCreate',async i=>{
   }
   if(!i.isChatInputCommand())return;
   const name=i.commandName;
-  if(['stock','estoque','revisar','pendentes','painel','configurar-acesso'].includes(name)&&!isOwner(i))
+  if(['stock','estoque','revisar','pendentes','painel','configurar-acesso','corrigir-meu-acesso'].includes(name)&&!isOwner(i))
     return i.reply({content:'Comando exclusivo do proprietário.',flags:MessageFlags.Ephemeral});
   if(name==='stock'&&i.guildId)
     return i.reply({content:'Use /stock no privado do bot.',flags:MessageFlags.Ephemeral});
@@ -208,6 +276,15 @@ client.on('interactionCreate',async i=>{
       const download=await configureAccessChannels();
       return i.editReply('Acesso configurado para o cargo <@&'+ACCESS_ROLE_ID+'> em #gerar-key-free-external e #'+download+'.');
     }
+    if(name==='meu-acesso'){
+      const report=await accessDiagnostics(i.user.id);
+      return i.editReply(report.text);
+    }
+    if(name==='corrigir-meu-acesso'){
+      await configureAccessChannels();
+      await grantAccess(i.user.id);
+      return i.editReply((await accessDiagnostics(i.user.id)).text);
+    }
     if(name==='liberar')return submitProof(i);
     if(name==='key'||name==='resgatar'){
       if(!await authorized(i.user.id))
@@ -220,8 +297,8 @@ client.on('interactionCreate',async i=>{
       return i.editReply(await deliver(i.user.id));
     }
     if(name==='pendentes'){
-      const q=await pool.query("SELECT id,discord_user,image_url FROM keyfree_private.requests WHERE status='pending' AND bucket='external_fivem' ORDER BY id LIMIT 15");
-      return i.editReply(q.rowCount?q.rows.map(r=>'#'+r.id+' • <@'+r.discord_user+'> • '+r.image_url).join('\n'):'Nenhum comprovante pendente.');
+      const q=await pool.query("SELECT id,discord_user,image_url,visual_check FROM keyfree_private.requests WHERE status='pending' AND bucket='external_fivem' ORDER BY id LIMIT 15");
+      return i.editReply(q.rowCount?q.rows.map(r=>'#'+r.id+' • <@'+r.discord_user+'> • '+visualStatusLabel(r.visual_check)+' • '+r.image_url).join('\n'):'Nenhum comprovante pendente.');
     }
     if(name==='revisar'){
       const id=i.options.getString('id'),decision=i.options.getString('decisao');
@@ -234,8 +311,13 @@ client.on('interactionCreate',async i=>{
         await grantAccess(userId);
         const result=await pool.query("UPDATE keyfree_private.requests SET status='approved',resolved_at=now() WHERE id=$1 AND status='pending' AND bucket='external_fivem' RETURNING id",[id]);
         if(!result.rowCount)return i.editReply('Cargo liberado; pedido já revisado por outro moderador.');
-        try{const user=await client.users.fetch(userId);
-          await user.send('Acesso External FiveM aprovado! Você pode acessar #download e #gerar-key-free-external. Clique em Gerar Key Free External para receber a sua key.');}catch{}
+        try{
+          const user=await client.users.fetch(userId);
+          await user.send({embeds:[
+            new EmbedBuilder().setColor(0x22c55e).setTitle('✅ ACESSO APROVADO PELA EQUIPE')
+            .setDescription('Seu comprovante foi aprovado pela equipe Collins. O cargo de acesso foi liberado. Agora você pode usar #download e #gerar-key-free-external. Clique em **Gerar Key Free External** para receber a key.')
+          ]});
+        }catch{}
         return i.editReply('Comprovante #'+id+' aprovado. Cargo <@&'+ACCESS_ROLE_ID+'> atribuído a <@'+userId+'>.');
       }
       await pool.query("UPDATE keyfree_private.requests SET status='rejected',resolved_at=now() WHERE id=$1 AND status='pending' AND bucket='external_fivem'",[id]);
