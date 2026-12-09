@@ -37,16 +37,18 @@ BEGIN
     RAISE EXCEPTION 'EXTERNAL_HWID_REQUIRED' USING ERRCODE='23514';
   END IF;
 
-  IF TG_OP = 'UPDATE' AND NEW.device_hash IS DISTINCT FROM OLD.device_hash THEN
-    -- Troca apenas com autorização registrada pela equipe no fluxo de reset.
-    IF NOT EXISTS (
-      SELECT 1 FROM collins_private.device_reset_requests r
-      WHERE r.account_id = OLD.id AND r.license_id = OLD.license_id
-        AND r.old_device_hash = OLD.device_hash
-        AND r.new_device_hash = NEW.device_hash
-        AND r.status = 'approved' AND r.resolved_at IS NOT NULL
-    ) THEN
-      RAISE EXCEPTION 'EXTERNAL_HWID_MISMATCH' USING ERRCODE='23514';
+  IF TG_OP = 'UPDATE' THEN
+    IF NEW.device_hash IS DISTINCT FROM OLD.device_hash THEN
+      -- Troca apenas com autorização registrada pela equipe no fluxo de reset.
+      IF NOT EXISTS (
+        SELECT 1 FROM collins_private.device_reset_requests r
+        WHERE r.account_id = OLD.id AND r.license_id = OLD.license_id
+          AND r.old_device_hash = OLD.device_hash
+          AND r.new_device_hash = NEW.device_hash
+          AND r.status = 'approved' AND r.resolved_at IS NOT NULL
+      ) THEN
+        RAISE EXCEPTION 'EXTERNAL_HWID_MISMATCH' USING ERRCODE='23514';
+      END IF;
     END IF;
   END IF;
   RETURN NEW;
