@@ -56,7 +56,7 @@ export async function recognizeLocally(bytes){
     // A sparse-text pass picks up the small channel handle and subscribed button
     // that AUTO misses in screenshot headers and dark-mode YouTube UI.
     const firstResult=evaluateOCRText(primary);
-    if(firstResult.status==='visual_match'||firstResult.status==='not_subscribed'){
+    if((firstResult.status==='visual_match'&&primary.confidence>=65)||firstResult.status==='not_subscribed'){
       return {...primary,passes:1};
     }
     const {PSM}=await import('tesseract.js');
