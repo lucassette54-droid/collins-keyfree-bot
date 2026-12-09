@@ -39,6 +39,9 @@ test('Admin v2 source syntax, section IDs, accessibility, security and animation
  assert.match(css,/prefers-reduced-motion/);
  assert.match(css,/@keyframes gemFloat/);
  assert.match(css,/@media\(max-width:680px\)/);
+ assert.ok(ids.has('remember-admin'));
+ assert.match(html,/Salvar acesso neste navegador/);
+ assert.match(js,/remember:\$\('remember-admin'\)\.checked/);
  assert.doesNotMatch(js,/localStorage|sessionStorage|eval\(/);
  assert.doesNotMatch(html,/COLL-[A-F0-9]{24,32}/);
 });
@@ -83,4 +86,45 @@ test('Bulk license requests validate scope, deduplicate IDs and cannot bypass ad
   assert.equal((await http(handler,'POST','/api/admin/keys/bulk',{...data,ids:[11]},false)).status,401);
   assert.equal(db.queries.length,0);
  }finally{if(previous===undefined)delete process.env.ADMIN_SESSION_SECRET;else process.env.ADMIN_SESSION_SECRET=previous;}
+});
+
+test('Admin optional 30-day login keeps token out of client storage',async()=>{
+ const previousToken=process.env.ADMIN_TOKEN,previousSecret=process.env.ADMIN_SESSION_SECRET,previousNode=process.env.NODE_ENV;
+ process.env.ADMIN_TOKEN='TEST_ADMIN_TOKEN_123456789012345678901234567890';
+ process.env.ADMIN_SESSION_SECRET=envSecret;
+ process.env.NODE_ENV='production';
+ try{
+  const db=dbMock(async()=>({rows:[],rowCount:0}));
+  const handler=createHandler(db.pool,{scope:'admin'});
+  for(const [remember,expected] of [[false,28800],[true,2592000]]){
+   const result=await new Promise(resolve=>{
+    const input={method:'POST',url:'/api/admin/session',headers:{host:'localhost',origin:'https://localhost','content-type':'application/json'},socket:{remoteAddress:'127.0.0.1'},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({token:process.env.ADMIN_TOKEN,remember}));}};
+    const response={headers:{},setHeader(k,v){this.headers[k]=v;},writeHead(status,headers){this.status=status;this.headers={...this.headers,...headers};},end(body){resolve({status:this.status,headers:this.headers,data:JSON.parse(body)});}};
+    handler(input,response);
+   });
+   assert.equal(result.status,200);
+   assert.equal(result.data.remembered,remember);
+   const cookie=result.headers['Set-Cookie'];
+   assert.match(cookie,new RegExp('Max-Age='+expected+'(?:;|$)'));
+   assert.match(cookie,/HttpOnly/);
+   assert.match(cookie,/SameSite=Strict/);
+   assert.match(cookie,/Secure/);
+   assert.ok(!cookie.includes(process.env.ADMIN_TOKEN),'raw secret may not be saved in cookie');
+  }
+ }finally{
+  if(previousToken===undefined)delete process.env.ADMIN_TOKEN;else process.env.ADMIN_TOKEN=previousToken;
+  if(previousSecret===undefined)delete process.env.ADMIN_SESSION_SECRET;else process.env.ADMIN_SESSION_SECRET=previousSecret;
+  if(previousNode===undefined)delete process.env.NODE_ENV;else process.env.NODE_ENV=previousNode;
+ }
+});
+test('Both FiveM product labels are consistent in admin and login views',async()=>{
+ const html=await readFile(new URL('../public/admin.html',import.meta.url),'utf8');
+ const admin=await readFile(new URL('../public/admin.js',import.meta.url),'utf8');
+ const client=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ for(const s of [html,admin,client]){
+  assert.ok(s.includes('Internal FiveM'),'Internal label missing');
+  assert.ok(s.includes('External FiveM'),'External label missing');
+  assert.ok(!s.includes('FiveM Internal'),'old Internal label still present');
+  assert.ok(!s.includes('FiveM External'),'old External label still present');
+ }
 });

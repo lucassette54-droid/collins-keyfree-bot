@@ -4,8 +4,8 @@ const $=id=>document.getElementById(id);
 const P={
  roblox_remote:{name:'Remote / Roblox',short:'Remote',letter:'R',css:'violet',nav:'nav-remote',tab:'tab-remote-count',url:'https://collins-licenses-remote.onrender.com'},
  freefire:{name:'Free Fire',short:'Free Fire',letter:'F',css:'orange',nav:'nav-freefire',tab:'tab-freefire-count',url:'https://collins-licenses-freefire.onrender.com'},
- fivem_internal:{name:'FiveM Internal',short:'Internal',letter:'I',css:'cyan',nav:'nav-internal',tab:'tab-internal-count',url:'https://collins-licenses-fivem-internal.onrender.com'},
- fivem_external:{name:'FiveM External',short:'External',letter:'E',css:'pink',nav:'nav-external',tab:'tab-external-count',url:'https://collins-licenses-fivem-external.onrender.com'}
+ fivem_internal:{name:'Internal FiveM',short:'Internal',letter:'I',css:'cyan',nav:'nav-internal',tab:'tab-internal-count',url:'https://collins-licenses-fivem-internal.onrender.com'},
+ fivem_external:{name:'External FiveM',short:'External',letter:'E',css:'pink',nav:'nav-external',tab:'tab-external-count',url:'https://collins-licenses-fivem-external.onrender.com'}
 };
 const productIds=Object.keys(P);
 const $state={ready:false,view:'overview',product:'all',keys:Object.fromEntries(productIds.map(p=>[p,[]])),accounts:[],resets:[],activity:[],stats:{groups:[],pending:0},selected:new Set(),page:1,perPage:14,resetStatus:'pending',detail:null,account:null,busy:false};
@@ -397,7 +397,7 @@ async function handleLogin(e){
  if(token.length<32){$('login-error').textContent='O token deve ter pelo menos 32 caracteres.';return;}
  const submit=$('login-form').querySelector('[type=submit]');submit.disabled=true;
  try{
-  await json('/api/admin/session','POST',{token});
+  await json('/api/admin/session','POST',{token,remember:$('remember-admin').checked});
   input.value='';$('login-error').textContent='';
   $state.ready=true;$('login-screen').classList.add('hidden');
   await loadAll(false);
