@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {decideVisualReview,reviewReply} from '../auto-review.mjs';
+
+function evidence(overrides={}){
+  return {
+    status:'visual_match',state:'subscribed',channel_identity:'exact_handle',
+    button_text:'Inscrito',confidence:0.96,engine:'ocr_local',
+    ...overrides
+  };
+}
+
+test('aceita automaticamente print nítido com handle e botão Inscrito',()=>{
+  const result=decideVisualReview(evidence());
+  assert.equal(result.status,'approved');
+  assert.match(result.reason,/visualmente compatível/);
+  assert.match(reviewReply(9,result),/cargo foi liberado/);
+  assert.match(reviewReply(9,result),/não comprova inscrição real/);
+});
+test('não aprova imagens duvidosas, alteradas ou com canal diferente',()=>{
+  for(const item of [
+    evidence({status:'uncertain'}),
+    evidence({channel_identity:'weak_or_missing'}),
+    evidence({channel_identity:'other_channel'}),
+    evidence({confidence:0.45}),
+    evidence({button_text:''}),
+    evidence({altered_or_ambiguous:true}),
+    evidence({state:'unknown'})
+  ]){
+    assert.equal(decideVisualReview(item).status,'rejected');
+  }
+});
+test('imagens indisponíveis, não inscritas ou ilegíveis recebem decisão e instrução',()=>{
+  for(const status of ['not_subscribed','uncertain','unavailable']){
+    const decision=decideVisualReview(evidence({status,state:'unknown'}));
+    assert.equal(decision.status,'rejected');
+    assert.match(reviewReply(1,decision),/Envie/);
+  }
+});
+test('bot revisa prints existentes e novos e nunca concede key diretamente no OCR',async()=>{
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes("async function reviewStoredPending(){"));
+  assert.ok(source.includes("WHERE bucket='external_fivem' AND status='pending'"));
+  assert.ok(source.includes('setInterval(runOldReview,60000).unref()'));
+  assert.ok(source.includes('void runOldReview()'));
+  assert.ok(source.includes('async function completeVisualReview('));
+  assert.ok(source.includes('const review=await completeVisualReview({id,userId,hash,evidence})'));
+  assert.ok(source.includes('if(decision.status===\'approved\')await grantAccess(userId)'));
+  assert.ok(source.includes("WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='pending'"));
+  assert.ok(source.includes('reviewReply(request.id,decision)'));
+  assert.ok(source.includes('reviewReply(id,review)'));
+  assert.ok(source.includes('analyzeWithDeadline(proof,mimeType)'));
+  assert.ok(source.includes('setTimeout(()=>reject(Error(\'OCR_TIMEOUT\')),30000)'));
+  assert.ok(source.includes("r.status==='approved'?'✅ Liberado'"));
+  assert.ok(source.includes("status IN ('pending','rejected')"));
+  assert.ok(!source.includes('await deliver(userId)')||source.includes('async function deliver(userId'));
+});
