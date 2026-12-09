@@ -39,7 +39,7 @@ test('estoque importa três categorias, rejeitando revogadas e repetidas',async(
     },release(){}
   };
   const result=await addStock({connect:async()=>db},keys,{seal:k=>'encrypted:'+k});
-  assert.deepEqual(result,{added:4,unknown:1,revoked:1,assigned:1,alreadyStocked:1,
+  assert.deepEqual(result,{added:4,restored:0,cooling:0,expiredUnstocked:0,unknown:1,revoked:1,assigned:1,alreadyStocked:1,
     incompatibleOther:1,wrongCategory:0,byCategory:{external_fivem:2,external_ff:1,internal_fivem:1}});
   assert.deepEqual(inserted,[1,2,3,4,9]);
 
@@ -137,4 +137,83 @@ test('painel mostra um botão e protege geração pelo cargo verificado',async()
   assert.ok(source.includes("await target.permissionOverwrites.edit(role,{ViewChannel:true,ReadMessageHistory:true}"));
   assert.ok(source.includes('A próxima estará disponível às 16h'));
   assert.ok(!source.includes('setLabel(c.label)'));
+});
+
+
+test('reimportar uma key vencida e fora do cooldown devolve ao estoque com mesma licença',async()=>{
+  const k=key(42),queries=[];
+  const db={
+    async query(sql,params=[]){
+      queries.push({sql,params});
+      if(sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'))
+        return {rowCount:1,rows:[{
+          id:42,product:'external',label:'',revoked_at:null,assigned:false,
+          stocked:true,issued_to:'123456789012345678',license_expired:true,
+          active_or_cooling_claim:false
+        }]};
+      if(sql.startsWith('UPDATE keyfree_private.stock s'))
+        return {rowCount:1,rows:[{license_id:42}]};
+      if(sql.startsWith('UPDATE collins_private.licenses'))
+        return {rowCount:1,rows:[{id:42}]};
+      if(sql.startsWith('INSERT INTO keyfree_private.stock'))throw Error('Já estava no estoque');
+      return {rowCount:0,rows:[]};
+    },release(){}
+  };
+  const response=await addStock({connect:async()=>db},[k],{seal:key=>'secret:'+key},'external_fivem');
+  assert.equal(response.restored,1);
+  assert.equal(response.added,0);
+  assert.equal(response.cooling,0);
+  assert.equal(queries.at(-1).sql,'COMMIT');
+  const update=queries.find(x=>x.sql.startsWith('UPDATE keyfree_private.stock s'));
+  assert.match(update.sql,/issued_to=NULL,issued_at=NULL/);
+  assert.match(update.sql,/c.next_at>now\(\)/);
+  assert.match(update.sql,/NOT EXISTS\(SELECT 1 FROM collins_private.accounts/);
+  assert.match(update.sql,/expires_at<=now\(\)/);
+  assert.deepEqual(update.params,[42,'secret:'+k]);
+  assert.ok(queries.some(x=>x.sql.includes('SET expires_at=NULL WHERE id=$1')));
+});
+
+test('key ativa ou ainda em cooldown não volta ao estoque',async()=>{
+  for(const license of [
+    {stocked:true,issued_to:'123456789012345678',license_expired:false,active_or_cooling_claim:false},
+    {stocked:true,issued_to:'123456789012345678',license_expired:true,active_or_cooling_claim:true},
+    {stocked:true,issued_to:null,license_expired:true,active_or_cooling_claim:true}
+  ]){
+    const statements=[];
+    const db={async query(sql){
+      statements.push(sql);
+      if(sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'))
+        return {rowCount:1,rows:[{id:42,product:'external',revoked_at:null,assigned:false,...license}]};
+      return {rowCount:0,rows:[]};
+    },release(){}};
+    const result=await addStock({connect:async()=>db},[key(42)],{seal:()=>''},'external_fivem');
+    assert.equal(result.cooling,1);
+    assert.equal(result.restored,0);
+    assert.ok(!statements.some(s=>s.startsWith('UPDATE keyfree_private.stock s')));
+  }
+});
+
+test('key vencida sem registro anterior de stock não é ressuscitada e falha de reset reverte tudo',async()=>{
+  const statements=[];
+  const db={async query(sql){
+    statements.push(sql);
+    if(sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'))
+      return {rowCount:1,rows:[{id:8,product:'external',revoked_at:null,assigned:false,license_expired:true,stocked:false}]};
+    return {rowCount:0,rows:[]};
+  },release(){}};
+  const r=await addStock({connect:async()=>db},[key(8)],{seal:()=>''},'external_fivem');
+  assert.equal(r.expiredUnstocked,1);
+  assert.ok(!statements.some(s=>s.startsWith('INSERT INTO keyfree_private.stock')));
+  const failed=[];
+  const db2={async query(sql){
+    failed.push(sql);
+    if(sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l'))
+      return {rowCount:1,rows:[{id:9,product:'external',revoked_at:null,assigned:false,
+        license_expired:true,stocked:true,issued_to:'123456789012345678',active_or_cooling_claim:false}]};
+    if(sql.startsWith('UPDATE keyfree_private.stock s'))return {rowCount:1,rows:[]};
+    if(sql.startsWith('UPDATE collins_private.licenses'))return {rowCount:0,rows:[]};
+    return {rowCount:0,rows:[]};
+  },release(){}};
+  await assert.rejects(addStock({connect:async()=>db2},[key(9)],{seal:()=>''}),/transação cancelada/);
+  assert.equal(failed.at(-1),'ROLLBACK');
 });

@@ -577,7 +577,7 @@ client.on('interactionCreate',async i=>{
       if(Boolean(f)===Boolean(raw))throw Error('Informe arquivo TXT ou keys em texto.');
       const txt=f?(await attachmentBytes(f,256000,['text/plain','application/octet-stream'])).toString('utf8'):raw;
       const parsed=parseStockInput(txt),result=await addStock(pool,parsed.keys,cipher,BUCKET);
-      return i.editReply('**External FiveM**: '+result.added+' adicionadas. Rejeitadas: '+result.unknown+' desconhecidas, '+result.revoked+' revogadas, '+result.assigned+' vinculadas, '+result.alreadyStocked+' no estoque, '+result.wrongCategory+' de outros produtos, '+parsed.repeated+' repetidas e '+parsed.invalid+' inválidas.');
+      return i.editReply('**External FiveM**: '+result.added+' novas, '+result.restored+' devolvidas ao estoque. Não reutilizadas: '+result.cooling+' ativas/em cooldown, '+result.assigned+' vinculadas, '+result.revoked+' revogadas, '+result.alreadyStocked+' já disponíveis, '+result.expiredUnstocked+' vencidas fora do estoque, '+result.unknown+' desconhecidas, '+result.wrongCategory+' de outro produto, '+parsed.repeated+' repetidas no arquivo e '+parsed.invalid+' inválidas.');
     }
     if(name==='estoque'){
       const all=await getStockCounts(pool),counts=all[BUCKET];
