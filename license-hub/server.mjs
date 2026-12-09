@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 import {register,login,validateSession,Failure} from './auth.mjs';
+import {bootstrapSchema} from './schema-init.mjs';
 import {validProduct,products,newKey,sha,encrypt,decrypt,secureEqual,token,checkToken} from './security.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const SCHEMA='collins_hub_private';
@@ -119,6 +120,11 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
 if(process.argv[1]&&fileURLToPath(import.meta.url)===process.argv[1]){
  let pool=null;
  if(process.env.DATABASE_URL){const {Pool}=await import('pg');pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:process.env.DB_SSL==='disable'?false:{rejectUnauthorized:true},connectionTimeoutMillis:7500,max:6});}
+ if(pool&&process.env.AUTO_MIGRATE_DB==='true'&&process.env.PRODUCT_SCOPE==='admin'){
+   const sql=await readFile(join(root,'sql','001_hub.sql'),'utf8');
+   await bootstrapSchema(pool,sql);
+   console.log('COLLINS_HUB_SCHEMA_READY');
+ }
  const srv=http.createServer(createHandler(pool));srv.listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log(`COLLINS_HUB_READY scope=${process.env.PRODUCT_SCOPE||'admin'} databaseConfigured=${!!pool}`));
  for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{srv.close();void pool?.end();});
 }
