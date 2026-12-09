@@ -1,3 +1,6 @@
+import {mkdirSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+
 // Offline OCR: no paid AI/API token. A screenshot never proves real YouTube subscription.
 // Language packs are loaded by Tesseract.js on first use and may use hosting bandwidth/CPU.
 export const TARGET_CHANNEL_HANDLE='@CollinsStore-t1r';
@@ -7,27 +10,36 @@ const MAX_IMAGE_BYTES=5*1024*1024;
 const OCR_QUEUE_LIMIT=8;
 let workerPromise=null,serial=Promise.resolve(),pending=0;
 
-function ocrLanguages(){
+export function ocrLanguages(){
   const allowed=new Set(['eng','por','spa','fra','deu','ita','rus','ara','jpn','kor','chi_sim','chi_tra','vie','tur','pol','ind']);
   const requested=String(process.env.OCR_LANGUAGES||'eng+por+spa')
     .split(/[+,]/).map(x=>x.trim().toLowerCase()).filter(x=>allowed.has(x));
-  return [...new Set(requested)].slice(0,4).join('+')||'eng';
+  // Tesseract.js v6 needs an array for multiple languages.
+  const languages=[...new Set(requested)].slice(0,4);
+  return languages.length?languages:['eng'];
 }
-export async function recognizeLocally(bytes){
+const OCR_CACHE_PATH=process.env.OCR_CACHE_PATH||fileURLToPath(new URL('./.ocr-cache',import.meta.url));
+
+export async function warmLocalOCR(){
   if(!workerPromise){
     workerPromise=(async()=>{
+      mkdirSync(OCR_CACHE_PATH,{recursive:true});
       const {createWorker}=await import('tesseract.js');
-      return createWorker(ocrLanguages(),1,{cachePath:process.env.OCR_CACHE_PATH||'/tmp/collins-ocr'});
+      return createWorker(ocrLanguages(),1,{cachePath:OCR_CACHE_PATH});
     })();
   }
+  try{return await workerPromise;}
+  catch(err){workerPromise=null;throw err;}
+}
+export async function recognizeLocally(bytes){
+  const worker=await warmLocalOCR();
   try{
-    const worker=await workerPromise;
     const {data}=await worker.recognize(bytes);
     return {text:String(data?.text||''),confidence:Number(data?.confidence)||0};
-  }catch(e){
-    // Recreate the OCR worker after a transient failure. Never issue a green check on errors.
+  }catch(err){
     workerPromise=null;
-    throw e;
+    await worker.terminate().catch(()=>{});
+    throw err;
   }
 }
 export function queueLocalOCR(bytes,runner=recognizeLocally){
@@ -124,7 +136,10 @@ export async function analyzeSubscriptionEvidence({
     if(!recognized||typeof recognized.text!=='string'||!recognized.text.trim())
       return fallback('Não consegui ler texto no print.');
     return evaluateOCRText(recognized);
-  }catch{return fallback('OCR indisponível ou sobrecarregado; aguarde revisão manual.');}
+  }catch(err){
+    console.warn('Falha no OCR local:',err?.message||String(err));
+    return fallback('OCR indisponível ou sobrecarregado. Reenvie o print após a recuperação do serviço.');
+  }
 }
 export async function analyzeSubscriptionScreenshot(options){
   return (await analyzeSubscriptionEvidence(options)).status;

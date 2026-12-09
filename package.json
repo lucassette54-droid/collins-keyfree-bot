@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start": "node index.mjs",
+    "prepare:ocr": "node scripts/preload-ocr.mjs",
     "test": "node --test tests/*.test.mjs"
   },
   "dependencies": {
