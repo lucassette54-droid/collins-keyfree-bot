@@ -265,7 +265,44 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
      "FROM "+SCHEMA+".batches b LEFT JOIN "+SCHEMA+".keys k ON k.batch_id=b.id "+
      "WHERE ($1::text IS NULL OR b.product=$1) "+
      "GROUP BY b.id ORDER BY b.id DESC LIMIT 1500",[product]);
-    return send(res,200,{ok:true,batches:q.rows,limit:1500});
+    const legacy=await pool.query(
+     "SELECT k.product,k.duration_seconds,TO_CHAR(k.created_at AT TIME ZONE 'UTC','YYYY-MM-DD') AS day, "+
+     "COUNT(*)::integer AS remaining, "+
+     "COUNT(*) FILTER (WHERE k.activated_at IS NULL AND k.revoked_at IS NULL)::integer AS unused, "+
+     "COUNT(*) FILTER (WHERE k.activated_at IS NOT NULL AND k.revoked_at IS NULL AND k.expires_at>now())::integer AS active, "+
+     "COUNT(*) FILTER (WHERE k.revoked_at IS NOT NULL)::integer AS revoked, "+
+     "COUNT(*) FILTER (WHERE k.revoked_at IS NULL AND k.expires_at<=now())::integer AS expired "+
+     "FROM "+SCHEMA+".keys k WHERE k.batch_id IS NULL AND ($1::text IS NULL OR k.product=$1) "+
+     "GROUP BY k.product,k.duration_seconds,TO_CHAR(k.created_at AT TIME ZONE 'UTC','YYYY-MM-DD') "+
+     "ORDER BY day DESC LIMIT 1200",[product]);
+    return send(res,200,{ok:true,batches:q.rows,legacyGroups:legacy.rows,limit:1500});
+   }
+   if(req.method==='GET'&&pathname==='/api/admin/batches/keys'){
+    throttle(req,200);
+    const params=new URL(req.url,'http://local').searchParams;
+    const batchId=Number(params.get('batchId')),page=Number(params.get('page')||0);
+    if(!Number.isSafeInteger(batchId)||batchId<1||!Number.isSafeInteger(page)||page<0||page>100000)
+     throw new Failure(400,'INVALID_BATCH_PAGE');
+    const q=await pool.query(
+     'SELECT k.id,k.product,k.label,k.duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,k.batch_id,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,k.key_ciphertext FROM '+
+     SCHEMA+'.keys k LEFT JOIN '+SCHEMA+'.accounts a ON a.key_id=k.id WHERE k.batch_id=$1 ORDER BY k.id DESC LIMIT 100 OFFSET $2',
+     [batchId,page*100]);
+    return send(res,200,{ok:true,keys:q.rows.map(({key_ciphertext,...row})=>({...row,key:decrypt(key_ciphertext,encSecret)})),page,hasMore:q.rows.length===100});
+   }
+   if(req.method==='GET'&&pathname==='/api/admin/batches/legacy-keys'){
+    throttle(req,200);
+    const params=new URL(req.url,'http://local').searchParams,product=checkProd(params.get('product'));
+    const durationSeconds=Number(params.get('duration')),page=Number(params.get('page')||0),day=params.get('day');
+    if(!Number.isSafeInteger(durationSeconds)||durationSeconds<60||durationSeconds>315360000||
+       !/^\d{4}-\d{2}-\d{2}$/.test(day||'')||!Number.isSafeInteger(page)||page<0||page>100000)
+     throw new Failure(400,'INVALID_BATCH_PAGE');
+    const q=await pool.query(
+     'SELECT k.id,k.product,k.label,k.duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,k.batch_id,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,k.key_ciphertext FROM '+
+     SCHEMA+".keys k LEFT JOIN "+SCHEMA+".accounts a ON a.key_id=k.id "+
+     "WHERE k.product=$1 AND k.batch_id IS NULL AND k.duration_seconds=$2 "+
+     "AND TO_CHAR(k.created_at AT TIME ZONE 'UTC','YYYY-MM-DD')=$3 "+
+     'ORDER BY k.id DESC LIMIT 100 OFFSET $4',[product,durationSeconds,day,page*100]);
+    return send(res,200,{ok:true,keys:q.rows.map(({key_ciphertext,...row})=>({...row,key:decrypt(key_ciphertext,encSecret)})),page,hasMore:q.rows.length===100});
    }
    if(req.method==='GET'&&pathname==='/api/admin/keys/purge-preview'){
     const product=checkProd(new URL(req.url,'http://local').searchParams.get('product'));
