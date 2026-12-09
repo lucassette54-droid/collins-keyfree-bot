@@ -25,5 +25,5 @@ export function decideVisualReview(evidence){
 export function reviewReply(id,review){
   if(review?.status==='approved')return '✅ Pedido #'+id+' analisado automaticamente. O print foi aceito visualmente e seu cargo foi liberado. Confira #download e #gerar-key-free-external. Uma foto não comprova inscrição real.';
   if(review?.status==='superseded')return 'ℹ️ Pedido #'+id+' foi atualizado com outra imagem. O bot analisará a versão mais recente.';
-  return '⚠️ Pedido #'+id+' analisado automaticamente, mas não liberado. '+String(review?.reason||'Envie outro print para nova análise.')+' Você também pode enviar outra foto em #liberar-acesso.';
+  return '⚠️ Pedido #'+id+' analisado automaticamente, mas não liberado. '+String(review?.reason||'Envie outro print para nova análise.')+' Envie outra foto em #liberar-acesso se preferir.';
 }
