@@ -4,10 +4,15 @@ export function decideVisualReview(evidence){
   const e=evidence||{};
   const strong=e.status==='visual_match'&&e.state==='subscribed'&&
     ['exact_handle','ocr_handle_variant'].includes(e.channel_identity)&&Number(e.confidence)>=0.65&&
-    Boolean(String(e.button_text||'').trim())&&e.altered_or_ambiguous!==true;
+    Boolean(String(e.button_text||'').trim())&&e.altered_or_ambiguous!==true&&
+    e.image_valid===true&&e.youtube_context==='confirmed'&&e.fraud_result==='clear';
   if(strong)return {
     status:'approved',
     reason:'Print visualmente compatível: o OCR identificou o @handle e o botão de inscrição ativa. Isso NÃO comprova inscrição real no YouTube.'
+  };
+  if(e.fraud_result&&e.fraud_result!=='clear')return {
+    status:'rejected',
+    reason:e.fraud_reason||'A imagem exige revisão manual de segurança.'
   };
   if(e.status==='not_subscribed')return {
     status:'rejected',

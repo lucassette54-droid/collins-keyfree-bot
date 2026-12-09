@@ -9,6 +9,7 @@ import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel,warmLocalOCR
 import {decideVisualReview,reviewReply} from './auto-review.mjs';
 import {isDiscordId,parseVerificationId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from './manual-verification.mjs';
 import {BOT_NOTICE_TTL_MS,sweepBotNotices} from './message-cleanup.mjs';
+import {inspectProofImage,screenReuseVerdict} from './proof-security.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
@@ -238,11 +239,12 @@ function proofEmbed(id,evidence,review){
     context.push('**Confiança da leitura de texto (OCR):** '+Math.round(e.confidence*100)+'% (não é prova de inscrição)');
   }
   if(e.reason)context.push('**Análise:** '+safe(e.reason).slice(0,230));
+  if(e.fraud_result&&e.fraud_result!=='clear')context.push('**Segurança:** '+safe(e.fraud_reason).slice(0,230));
   if(e.engine==='ocr_local')context.push('**Motor:** OCR local, sem API paga.');
   if(Number(e.review_passes)>1)context.push('**Tentativas de leitura:** '+Number(e.review_passes)+' modos de OCR.');
   return new EmbedBuilder()
     .setColor(green?0x22c55e:red?0xdc2626:0xf59e0b)
-    .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':red?'❌ INSCRIÇÃO NÃO IDENTIFICADA':inconclusive?'⚠️ OCR INCONCLUSIVO - REVISÃO MANUAL':review?.status==='rejected'?'⚠️ ERRO AO LIBERAR CARGO':'⏳ PROCESSANDO IMAGEM')
+    .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':e.fraud_result&&e.fraud_result!=='clear'?'⚠️ REVISÃO DE SEGURANÇA':red?'❌ INSCRIÇÃO NÃO IDENTIFICADA':inconclusive?'⚠️ OCR INCONCLUSIVO - REVISÃO MANUAL':review?.status==='rejected'?'⚠️ ERRO AO LIBERAR CARGO':'⏳ PROCESSANDO IMAGEM')
     .setDescription([
       '**Pedido #'+id+'**',visualStatusLabel(e.status),
       ...context,
@@ -266,11 +268,36 @@ async function analyzeWithDeadline(bytes,mimeType){
   }finally{clearTimeout(timer);}
 }
 async function completeVisualReview({id,userId,hash,evidence}){
-  const decision=decideVisualReview(evidence);
   const db=await pool.connect();
   let transaction=false;
   try{
     await db.query('BEGIN');transaction=true;
+    // Do the cross-account check within the same transaction as approval.
+    // Same payloads serialize here, so two concurrent requests cannot both
+    // pass an exact-reuse check and receive automatic approval.
+    await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',
+      [evidence.image_content_hash||hash]);
+    const previous=await db.query(
+      `SELECT id,proof_hash,
+              visual_evidence->>'image_content_hash' AS image_content_hash,
+              visual_evidence->>'ocr_fingerprint' AS ocr_fingerprint,
+              visual_evidence->>'image_bytes' AS image_bytes
+         FROM keyfree_private.requests
+        WHERE bucket=$1 AND discord_user<>$2
+          AND (proof_hash=$3 OR
+               ($4<>'' AND visual_evidence->>'image_content_hash'=$4) OR
+               ($5<>'' AND visual_evidence->>'ocr_fingerprint'=$5))
+        ORDER BY CASE WHEN proof_hash=$3 THEN 0
+                      WHEN $4<>'' AND visual_evidence->>'image_content_hash'=$4 THEN 1
+                      ELSE 2 END,id DESC LIMIT 100`,
+      [BUCKET,userId,hash,evidence.image_content_hash||'',evidence.ocr_fingerprint||'']
+    );
+    // Mutate the caller's evidence as well, so the Discord embed displays the
+    // security verdict that is persisted to the database.
+    Object.assign(evidence,screenReuseVerdict({
+      evidence,otherRequests:previous.rows,originalHash:hash
+    }));
+    const decision=decideVisualReview(evidence);
     // Conditional update ensures stale OCR work cannot approve a replaced image.
     const updated=await db.query(
       `UPDATE keyfree_private.requests
@@ -317,7 +344,7 @@ async function reviewStoredPending(){
       const mime=name.endsWith('.webp')?'image/webp':name.endsWith('.jpg')||name.endsWith('.jpeg')?'image/jpeg':'image/png';
       const bytes=await attachmentBytes({url:request.image_url,size:0,contentType:mime},5*1024*1024,
         ['image/png','image/jpeg','image/webp']);
-      evidence=await analyzeWithDeadline(bytes,mime);
+      evidence={...await analyzeWithDeadline(bytes,mime),...inspectProofImage(bytes,mime)};
     }catch(err){
       evidence={status:'unavailable',state:'unknown',channel_identity:'weak_or_missing',
         language:'indeterminado',confidence:0,reason:'Imagem antiga indisponível; reenvie outra foto.',
@@ -506,7 +533,7 @@ async function manuallyApproveMessage(message,reviewerId){
       "DO UPDATE SET image_url=excluded.image_url,proof_hash=excluded.proof_hash,"+
       "created_at=now(),visual_check='unavailable',visual_checked_at=NULL,visual_evidence=excluded.visual_evidence "+
       "RETURNING id",
-      [userId,attachment.url,hash,BUCKET,JSON.stringify(source)]
+      [userId,attachment.url,hash,BUCKET,JSON.stringify({...source,...inspectProofImage(bytes,(attachment.contentType||'').split(';')[0].toLowerCase())})]
     );
     requestId=q.rows[0].id;
   }
@@ -557,7 +584,7 @@ async function createProofRequest(userId,attachment,message=null){
   // A previously submitted screenshot is allowed to be analyzed again.
   // Store the original Discord message reference so both manual and auto review
   // can react to the actual image, without adding exposed database columns.
-  const source=message?sourceFromMessage(message):{};
+  const source={...(message?sourceFromMessage(message):{}),...inspectProofImage(proof,mimeType)};
   const created=await pool.query(
     `INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket,visual_evidence)
      VALUES($1,$2,$3,'external_fivem',$4::jsonb)
@@ -708,7 +735,7 @@ client.on('interactionCreate',async i=>{
       const q=await pool.query("SELECT id,discord_user,image_url,status,visual_check,visual_evidence FROM keyfree_private.requests WHERE bucket='external_fivem' ORDER BY id DESC LIMIT 15");
       return i.editReply(q.rowCount?q.rows.map(r=>{
         const e=r.visual_evidence||{};
-        const context=[e.language?'idioma '+String(e.language).slice(0,18):'',
+        const context=[e.fraud_result&&e.fraud_result!=='clear'?'⚠️ Segurança: '+e.fraud_result:'',e.language?'idioma '+String(e.language).slice(0,18):'',
           e.channel_identity?identityLabel(e.channel_identity):'',
           e.button_text?'botão '+String(e.button_text).replace(/[@<>]/g,' ').slice(0,50):'']
           .filter(Boolean).join(' | ');

@@ -7,6 +7,7 @@ function evidence(overrides={}){
   return {
     status:'visual_match',state:'subscribed',channel_identity:'exact_handle',
     button_text:'Inscrito',confidence:0.96,engine:'ocr_local',
+    image_valid:true,youtube_context:'confirmed',fraud_result:'clear',
     ...overrides
   };
 }
@@ -87,4 +88,28 @@ test('retomar somente o print mais recente por usuário evita violar índice ún
   assert.ok(source.includes('(newer.created_at,newer.id)>(r.created_at,r.id)'));
   assert.ok(source.includes("ON CONFLICT (discord_user) WHERE status='pending'"));
   assert.ok(source.includes("current.status IN ('pending','approved')"));
+});
+
+test('rejeita aprovação automática em imagens clonadas, suspeitas ou sem contexto YouTube',()=>{
+  for(const risk of ['exact_reuse','near_reuse','edited_hint','unrelated_context','invalid_image'])
+    assert.equal(decideVisualReview(evidence({fraud_result:risk,fraud_reason:'Revisão manual'})).status,'rejected');
+  assert.equal(decideVisualReview(evidence({image_valid:false})).status,'rejected');
+  assert.equal(decideVisualReview(evidence({youtube_context:'unconfirmed'})).status,'rejected');
+});
+test('o checker não libera key sem a triagem antifraude no banco',async()=>{
+  const s=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(s.includes('pg_advisory_xact_lock(hashtext($1))'));
+  assert.ok(s.includes('AND discord_user<>$2'));
+  assert.ok(s.includes("visual_evidence->>'image_content_hash'"));
+  assert.ok(s.includes("visual_evidence->>'ocr_fingerprint'"));
+  assert.ok(s.includes('const decision=decideVisualReview(evidence);'));
+  assert.ok(s.includes('...inspectProofImage(proof,mimeType)'));
+  assert.ok(s.includes('...inspectProofImage(bytes,mime)'));
+});
+
+test('aviso Discord exibe o motivo antifraude além de armazená-lo no banco',async()=>{
+  const s=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(s.includes('Object.assign(evidence,screenReuseVerdict({'));
+  assert.ok(s.includes("**Segurança:**"));
+  assert.ok(s.includes("'⚠️ REVISÃO DE SEGURANÇA'"));
 });
