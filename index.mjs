@@ -29,6 +29,7 @@ const commands=[
   new SlashCommandBuilder().setName('liberar').setDescription('Enviar comprovante para solicitar acesso')
     .addAttachmentOption(o=>o.setName('print').setDescription('Print da inscrição no canal Collins Store').setRequired(true)),
   new SlashCommandBuilder().setName('verificar').setDescription('Aprovar print pelo ID da conta ou mensagem (somente dono)')
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addStringOption(o=>o.setName('id').setDescription('ID do usuário ou mensagem com o print').setRequired(true)),
   new ContextMenuCommandBuilder().setName('Verificar print').setType(ApplicationCommandType.Message)
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
