@@ -14,6 +14,11 @@ CREATE TABLE IF NOT EXISTS collins_hub_private.keys (
  last_login_at timestamptz
 );
 CREATE INDEX IF NOT EXISTS hub_keys_product_created ON collins_hub_private.keys(product,created_at DESC);
+-- Exact generation requests, with immutable original duration. Historical rows use NULL batch IDs.
+ALTER TABLE collins_hub_private.keys ADD COLUMN IF NOT EXISTS batch_id uuid;
+ALTER TABLE collins_hub_private.keys ADD COLUMN IF NOT EXISTS issued_duration_seconds integer;
+CREATE INDEX IF NOT EXISTS hub_keys_batch ON collins_hub_private.keys(product,batch_id,created_at DESC);
+
 CREATE TABLE IF NOT EXISTS collins_hub_private.accounts (
  id bigserial PRIMARY KEY,
  product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid')),

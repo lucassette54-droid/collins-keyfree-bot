@@ -10,7 +10,7 @@ const P={
  freefire_external:{name:'Free Fire External',short:'FF External',letter:'X',css:'orange',nav:'nav-ff-external',tab:'tab-ff-external-count',url:'https://collins-licenses-freefire-external.onrender.com'}
 };
 const productIds=Object.keys(P);
-const $state={ready:false,view:'overview',product:'all',keys:Object.fromEntries(productIds.map(p=>[p,[]])),accounts:[],resets:[],activity:[],stats:{groups:[],pending:0},selected:new Set(),page:1,perPage:14,resetStatus:'pending',detail:null,account:null,busy:false};
+const $state={ready:false,view:'overview',product:'all',keys:Object.fromEntries(productIds.map(p=>[p,[]])),accounts:[],resets:[],activity:[],stats:{groups:[],pending:0},selected:new Set(),page:1,perPage:14,resetStatus:'pending',detail:null,account:null,busy:false,lots:[],lotsHasMore:false,lotFocus:null,purgePreview:null,purgeBackupDone:false};
 const ICON_NS='http://www.w3.org/2000/svg';
 const getIcon=(id)=>{const svg=document.createElementNS(ICON_NS,'svg'),use=document.createElementNS(ICON_NS,'use');use.setAttribute('href','#i-'+id);svg.append(use);return svg;};
 const node=(tag,className,text)=>{const e=document.createElement(tag);if(className)e.className=className;if(text!==undefined)e.textContent=String(text);return e;};
@@ -66,20 +66,21 @@ function setView(view){
  $state.view=view;
  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('is-visible',v.id==='view-'+view));
  document.querySelectorAll('.nav-item[data-view]').forEach(b=>b.classList.toggle('is-active',b.dataset.view===view));
- const names={overview:'Visão geral',keys:'Licenças',accounts:'Usuários',resets:'Pedidos HWID',activity:'Histórico',tools:'Ferramentas'};
+ const names={overview:'Visão geral',keys:'Licenças',lots:'Lotes e validades',accounts:'Usuários',resets:'Pedidos HWID',activity:'Histórico',tools:'Ferramentas'};
  $('crumb-active').textContent=names[view]||'Visão geral';hideMobile();
  window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  if(view==='overview')renderOverview();
  if(view==='keys')renderKeys();
+ if(view==='lots')renderLots();
  if(view==='accounts')renderAccounts();
  if(view==='resets')renderResets();
  if(view==='activity')renderActivity();
  if(view==='tools')renderTools();
 }
 function hideMobile(){$('sidebar').classList.remove('is-open');$('mobile-overlay').classList.add('hidden');}
-function switchProduct(product){
+function switchProduct(product,{preserveLot=false}={}){
  if(product!=='all'&&!P[product])return;
- $state.product=product;$state.page=1;
+ $state.product=product;$state.page=1;if(!preserveLot)$state.lotFocus=null;
  document.querySelectorAll('[data-product]').forEach(b=>{const active=b.dataset.product===product;b.classList.toggle('is-active',active);b.setAttribute('aria-selected',String(active));});
  setView('keys');
 }
@@ -137,6 +138,7 @@ function renderOverview(){
 }
 function filteredKeys(){
  let rows=getCurrentKeys().slice();
+ if($state.lotFocus){const lot=$state.lotFocus;rows=rows.filter(k=>k.product===lot.product&&(lot.batch_id?String(k.batch_id)===lot.batch_id:!k.batch_id&&Number(k.issued_duration_seconds||k.duration_seconds)===Number(lot.duration_seconds)&&String(k.created_at||'').slice(0,10)===String(lot.legacy_day||'').slice(0,10)));}
  const query=$('search-keys').value.trim().toLowerCase(),filter=$('filter-state').value,sort=$('sort-keys').value;
  if(query)rows=rows.filter(k=>[k.key,k.label,k.username,k.id,k.product].some(v=>String(v||'').toLowerCase().includes(query)));
  const now=Date.now();
@@ -160,6 +162,11 @@ function stateBadge(st){
  return node('span','status-badge '+st,statusText[st]||st);
 }
 function renderKeys(){
+ const product=$state.product;
+ $('purge-product').classList.toggle('hidden',product==='all');
+ $('purge-product-label').textContent=product==='all'?'Excluir keys do produto':'Excluir todas • '+(P[product]?.short||'Produto');
+ $('lot-filter-banner').classList.toggle('hidden',!$state.lotFocus);
+ $('lot-filter-label').textContent=$state.lotFocus?'Filtro do lote: '+durationLabel($state.lotFocus.duration_seconds)+' • '+(P[$state.lotFocus.product]?.name||''):'';
  const rows=filteredKeys(),maxPage=Math.max(1,Math.ceil(rows.length/$state.perPage));
  $state.page=Math.min($state.page,maxPage);
  const slice=rows.slice(($state.page-1)*$state.perPage,$state.page*$state.perPage),body=$('keys-body');body.replaceChildren();
@@ -360,7 +367,8 @@ async function downloadBackup(){
   const blob=await r.blob();
   saveFile(blob,'collins-licencas-'+new Date().toISOString().slice(0,10)+'.enc');
   toast('Backup completo cifrado baixado. Guarde sua chave privada para restaurar.');
- }catch(e){toast(e.message,'error');}finally{$state.busy=false;}
+  return true;
+ }catch(e){toast(e.message,'error');return false;}finally{$state.busy=false;}
 }
 async function restoreBackup(){
  const f=$('restore-file').files?.[0];if(!f)return;
@@ -374,18 +382,174 @@ async function restoreBackup(){
   toast('Backup restaurado com sucesso. Desative ENABLE_RESTORE após conferir os dados.');await loadAll(false);
  }catch(e){toast(e.message,'error');}finally{$state.busy=false;$('restore-file').value='';}
 }
+
+function durationLabel(seconds){
+ const n=Number(seconds||0),day=86400,hour=3600;
+ if(n===day)return 'Diário • 1 dia';
+ if(n===7*day)return 'Semanal • 7 dias';
+ if(n===30*day)return 'Mensal • 30 dias';
+ if(n===90*day)return 'Trimestral • 90 dias';
+ if(n===365*day)return 'Anual • 365 dias';
+ if(n%day===0)return (n/day)+' dias';
+ if(n%hour===0)return (n/hour)+' horas';
+ return (n/3600).toLocaleString('pt-BR',{maximumFractionDigits:2})+' horas';
+}
+function updateLotDurations(){
+ const select=$('lots-duration'),old=select.value;
+ const unique=[...new Set($state.lots.map(item=>Number(item.duration_seconds)))].filter(n=>n>0).sort((a,b)=>a-b);
+ select.replaceChildren();
+ const option=node('option','','Todos os prazos');option.value='all';select.append(option);
+ for(const d of unique){const o=node('option','',durationLabel(d));o.value=String(d);select.append(o);}
+ select.value=old==='all'||unique.includes(Number(old))?old:'all';
+}
+function addLotMetric(host,label,value,description){
+ const card=node('div','lot-metric');add(card,node('small','',label),node('strong','',numeric(value)),node('span','',description));host.append(card);
+}
+function lotDetailField(label,value){
+ const item=node('div','lot-detail-field');add(item,node('span','',label),node('b','',value));return item;
+}
+function renderLots(){
+ const host=$('lots-container'),summary=$('lots-summary');
+ host.replaceChildren();summary.replaceChildren();
+ const selectedProduct=$('lots-product').value,duration=$('lots-duration').value,search=$('lots-search').value.trim().toLowerCase(),sort=$('lots-sort').value;
+ const lots=$state.lots.filter(b=>{
+  if(selectedProduct!=='all'&&b.product!==selectedProduct)return false;
+  if(duration!=='all'&&Number(b.duration_seconds)!==Number(duration))return false;
+  return !search||[P[b.product]?.name,b.label,b.batch_id,b.legacy_day,durationLabel(b.duration_seconds)].some(v=>String(v||'').toLowerCase().includes(search));
+ });
+ const groups=new Map();
+ for(const lot of lots){
+  const key=lot.product+':'+lot.duration_seconds;
+  if(!groups.has(key))groups.set(key,{key,product:lot.product,duration:lot.duration_seconds,lots:[],total:0,available:0,active:0,expired:0,revoked:0,latest:0});
+  const group=groups.get(key);group.lots.push(lot);
+  for(const field of ['total','available','active','expired','revoked'])group[field]+=nonzero(lot[field]);
+  group.latest=Math.max(group.latest,new Date(lot.generated_at).getTime()||0);
+ }
+ addLotMetric(summary,'PILHAS POR PRAZO',groups.size,'Agrupadas por produto + duração');
+ addLotMetric(summary,'LOTES DE GERAÇÃO',lots.length,'Lotes reais e históricos');
+ addLotMetric(summary,'TOTAL DE KEYS',lots.reduce((n,b)=>n+nonzero(b.total),0),'Inclui ativadas e disponíveis');
+ addLotMetric(summary,'KEYS ATIVAS',lots.reduce((n,b)=>n+nonzero(b.active),0),'Ativadas e dentro da validade');
+ let stacks=[...groups.values()];
+ if(sort==='largest')stacks.sort((a,b)=>b.total-a.total||b.latest-a.latest);
+ else if(sort==='duration')stacks.sort((a,b)=>a.duration-b.duration||b.latest-a.latest);
+ else stacks.sort((a,b)=>b.latest-a.latest||a.duration-b.duration);
+ if(!stacks.length){
+  const card=node('div','panel empty-state');add(card,node('h3','','Nenhum lote encontrado'),node('p','','Quando você gerar keys, cada grupo de validade aparecerá aqui.'));host.append(card);return;
+ }
+ if($state.lotsHasMore){
+  const note=node('div','lot-note','Há muitos lotes. Exibindo os primeiros 5.000 registros agregados, do mais recente para o antigo.');host.append(note);
+ }
+ for(const group of stacks){
+  const info=P[group.product],card=node('article','lot-stack');
+  card.style.setProperty('--stack-color',({violet:'#b69aff',orange:'#ffba87',cyan:'#6be5da',pink:'#f5a2c5'})[info.css]||'#b69aff');
+  const top=node('div','lot-stack-top'),title=node('div','lot-stack-title'),mark=node('span','lot-stack-icon'),texts=node('div');
+  add(mark,getIcon('key'));
+  add(texts,node('h3','',durationLabel(group.duration)),node('p','',info.name+' • '+group.lots.length+' lote'+(group.lots.length===1?'':'s')+' de geração'));
+  add(title,mark,texts);
+  add(top,title,node('span','lot-stack-badge',numeric(group.total)+' keys nesta pilha'));
+  const badges=node('div','lot-stack-summary');
+  for(const [label,value,cls] of [
+   ['Disponíveis',group.available,''],
+   ['Ativas',group.active,'accent'],
+   ['Vencidas',group.expired,'warn'],
+   ['Banidas',group.revoked,'warn']
+  ]){
+   const pill=node('span','lot-pill '+cls);
+   add(pill,node('span','',label),node('b','',numeric(value)));badges.append(pill);
+  }
+  const progress=node('div','lot-bar');
+  for(const [type,value] of [['available',group.available],['active',group.active],['expired',group.expired],['revoked',group.revoked]]){
+   if(value>0){const bar=node('span',type);bar.style.width=(value/Math.max(group.total,1)*100)+'%';progress.append(bar);}
+  }
+  const list=node('div','lot-batch-list');
+  for(const lot of group.lots.sort((a,b)=>new Date(b.generated_at)-new Date(a.generated_at))){
+   const detail=node('details','lot-batch'),header=node('summary'),label=node('div','lot-batch-label'),count=node('span','lot-batch-meta');
+   const legacy=!lot.batch_id,displayDate=dateTime(lot.generated_at);
+   add(label,node('strong','',lot.label||('Geradas em '+shortDate(lot.generated_at))),
+    node('small','',displayDate+' • '+(legacy?'Lote histórico aproximado':'Lote '+lot.batch_id.slice(0,8).toUpperCase())));
+   add(count,node('b','',numeric(lot.total)+' keys'));
+   add(header,label,count,getIcon('chevron'));
+   const body=node('div','lot-batch-body'),grid=node('div','lot-detail-grid');
+   const fields=[
+    ['Produto',info.name],
+    ['Validade original',durationLabel(lot.duration_seconds)],
+    ['Data da geração',displayDate],
+    ['Total no lote',numeric(lot.total)],
+    ['Keys disponíveis',numeric(lot.available)],
+    ['Keys ativadas',numeric(lot.activated)],
+    ['Ativas / válidas',numeric(lot.active)],
+    ['Banidas / vencidas',numeric(lot.revoked)+' / '+numeric(lot.expired)],
+    ['Primeiro vencimento',lot.earliest_expiry?dateTime(lot.earliest_expiry):'Nenhuma key ativada'],
+    ['Último vencimento',lot.latest_expiry?dateTime(lot.latest_expiry):'Nenhuma key ativada']
+   ];
+   for(const [name,value] of fields)grid.append(lotDetailField(name,value));
+   const controls=node('div','lot-batch-actions');
+   add(controls,actionButton('Ver keys deste lote','eye',()=>{$state.lotFocus=lot;switchProduct(lot.product,{preserveLot:true});},'btn-outline'));
+   add(body,grid,controls);
+   add(detail,header,body);list.append(detail);
+  }
+  add(card,top,badges,progress,list);host.append(card);
+ }
+}
+function updatePurgeButton(){
+ const info=$state.purgePreview;
+ const enabled=!!info&&$state.purgeBackupDone&&$('purge-understand').checked&&$('purge-input').value===info.confirmation&&!$state.busy;
+ $('purge-submit').disabled=!enabled;
+}
+async function openProductPurge(){
+ const product=$state.product;
+ if(!P[product])return toast('Selecione a aba de um produto. A aba Todas não permite exclusão geral.','warning');
+ if(isBusy())return;
+ $state.busy=true;
+ try{
+  const preview=await json('/api/admin/keys/purge-preview?product='+encodeURIComponent(product));
+  if(!preview.total)return toast('Nenhuma key cadastrada em '+P[product].name+'.','warning');
+  $state.purgePreview=preview;$state.purgeBackupDone=false;
+  $('purge-product-name').textContent=P[product].name;
+  $('purge-count').textContent=numeric(preview.total);
+  $('purge-accounts').textContent=numeric(preview.accounts);
+  $('purge-resets').textContent=numeric(preview.resets);
+  $('purge-phrase').textContent=preview.confirmation;
+  $('purge-input').value='';$('purge-understand').checked=false;
+  $('purge-backup-status').textContent='Backup ainda não baixado nesta confirmação.';
+  openModal('purge-modal');updatePurgeButton();
+ }catch(e){toast(e.message,'error');}
+ finally{$state.busy=false;}
+}
+async function downloadPurgeBackup(){
+ const success=await downloadBackup();
+ if(success){$state.purgeBackupDone=true;$('purge-backup-status').textContent='Download iniciado. Confira se guardou o arquivo .enc antes de prosseguir.';}
+ updatePurgeButton();
+}
+async function executeProductPurge(){
+ const p=$state.purgePreview;
+ if(!p||!P[p.product])return;
+ if(!$state.purgeBackupDone||$('purge-input').value!==p.confirmation||!$('purge-understand').checked)return toast('Complete todas as confirmações primeiro.','error');
+ if(isBusy())return;
+ if(!confirm('ÚLTIMA CONFIRMAÇÃO: excluir '+p.total+' keys de '+P[p.product].name+', incluindo '+p.accounts+' contas vinculadas?'))return;
+ $state.busy=true;$('purge-submit').disabled=true;
+ try{
+  const result=await json('/api/admin/keys/purge','POST',{product:p.product,expectedTotal:p.total,confirmation:p.confirmation});
+  closeModal();$state.purgePreview=null;$state.purgeBackupDone=false;$state.selected.clear();$state.lotFocus=null;
+  await loadAll(false);
+  toast('Excluídas '+result.deletedKeys+' keys de '+P[p.product].name+'. Outros produtos preservados.');
+ }catch(e){toast(e.message,'error');}
+ finally{$state.busy=false;updatePurgeButton();}
+}
+
 async function loadAll(showToast=true){
  if(!$state.ready)return;
  try{
   const jobs=[
-   json('/api/admin/stats'),json('/api/admin/accounts'),json('/api/admin/activity'),json('/api/admin/resets?state=all'),
+   json('/api/admin/stats'),json('/api/admin/accounts'),json('/api/admin/activity'),json('/api/admin/resets?state=all'),json('/api/admin/lots'),
    ...productIds.map(p=>json('/api/admin/licenses?product='+p))
   ];
   const results=await Promise.all(jobs);
-  $state.stats=results[0];$state.accounts=results[1].accounts||[];$state.activity=results[2].events||[];$state.resets=results[3].requests||[];
-  productIds.forEach((p,i)=>{$state.keys[p]=(results[4+i].licenses||[]);});
+  $state.stats=results[0];$state.accounts=results[1].accounts||[];$state.activity=results[2].events||[];$state.resets=results[3].requests||[];$state.lots=results[4].lots||[];$state.lotsHasMore=!!results[4].hasMore;updateLotDurations();
+  productIds.forEach((p,i)=>{$state.keys[p]=(results[5+i].licenses||[]);});
   if($state.view==='overview')renderOverview();
   else if($state.view==='keys')renderKeys();
+  else if($state.view==='lots')renderLots();
   else if($state.view==='accounts')renderAccounts();
   else if($state.view==='resets')renderResets();
   else if($state.view==='activity')renderActivity();
@@ -434,6 +598,14 @@ function wire(){
  $('menu-toggle').addEventListener('click',()=>{$('sidebar').classList.add('is-open');$('mobile-overlay').classList.remove('hidden');});
  $('mobile-overlay').addEventListener('click',hideMobile);
  $('global-search').addEventListener('click',()=>{setView('keys');$('search-keys').focus();});
+ $('purge-product').addEventListener('click',openProductPurge);
+ $('purge-backup').addEventListener('click',downloadPurgeBackup);
+ $('purge-submit').addEventListener('click',executeProductPurge);
+ $('purge-input').addEventListener('input',updatePurgeButton);
+ $('purge-understand').addEventListener('change',updatePurgeButton);
+ $('lot-filter-clear').addEventListener('click',()=>{$state.lotFocus=null;renderKeys();});
+ $('lots-generate').addEventListener('click',()=>openCreate($('lots-product').value));
+ for(const id of ['lots-search','lots-product','lots-duration','lots-sort'])$(id).addEventListener(id==='lots-search'?'input':'change',renderLots);
  $('refresh-all').addEventListener('click',()=>loadAll());
  $('activity-refresh').addEventListener('click',()=>loadAll());
  $('logout-side').addEventListener('click',logout);

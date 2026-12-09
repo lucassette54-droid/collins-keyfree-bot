@@ -1,9 +1,11 @@
 import http from 'node:http';
+import crypto from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
 import {register,login,validateSession,requestDeviceReset,Failure} from './auth.mjs';
 import {bootstrapSchema} from './schema-init.mjs';
+import {getLots,previewPurge,purgeProduct,PurgeError} from './batches.mjs';
 import {collectBackup,encryptBackup,decryptBackup,restoreBackup} from './backup.mjs';
 import {validProduct,products,newKey,sha,encrypt,decrypt,secureEqual,token,checkToken,digestPassword} from './security.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
@@ -107,7 +109,23 @@ export async function adminAccountAction(pool,b){
   throw e;
  }finally{db.release();}
 }
-export async function issueKeys(pool,b,secret){const product=checkProd(b.product),count=Number(b.count),hours=Number(b.hours),label=String(b.label||'').trim();if(!Number.isSafeInteger(count)||count<1||count>100||!Number.isSafeInteger(hours)||hours<1||hours>87600||label.length>100)throw new Failure(400,'INVALID_INPUT','Máximo 100 keys por lote; validade de 1 até 87.600 horas.');const db=await pool.connect(),out=[];try{await db.query('BEGIN');for(let j=0;j<count;j++){const key=newKey(),h=sha(key),enc=encrypt(key,secret);const r=await db.query(`INSERT INTO ${SCHEMA}.keys(product,key_hash,key_ciphertext,label,duration_seconds) VALUES($1,$2,$3,$4,$5) RETURNING id`,[product,h,enc,label,hours*3600]);out.push({id:r.rows[0].id,key});}await db.query(`INSERT INTO ${SCHEMA}.audit(product,action,details) VALUES($1,'generate',$2)`,[product,JSON.stringify({count,hours,label})]);await db.query('COMMIT');return {ok:true,product,keys:out};}catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}}
+export async function issueKeys(pool,b,secret){
+ const product=checkProd(b.product),count=Number(b.count),hours=Number(b.hours),label=String(b.label||'').trim();
+ if(!Number.isSafeInteger(count)||count<1||count>100||!Number.isSafeInteger(hours)||hours<1||hours>87600||label.length>100)
+  throw new Failure(400,'INVALID_INPUT','Máximo 100 keys por lote; validade de 1 até 87.600 horas.');
+ const batchId=crypto.randomUUID(),issuedDuration=hours*3600,db=await pool.connect(),out=[];
+ try{
+  await db.query('BEGIN');
+  for(let j=0;j<count;j++){
+   const key=newKey(),h=sha(key),enc=encrypt(key,secret);
+   const r=await db.query(`INSERT INTO ${SCHEMA}.keys(product,key_hash,key_ciphertext,label,duration_seconds,batch_id,issued_duration_seconds) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`,[product,h,enc,label,issuedDuration,batchId,issuedDuration]);
+   out.push({id:r.rows[0].id,key});
+  }
+  await db.query(`INSERT INTO ${SCHEMA}.audit(product,action,details) VALUES($1,'generate',$2)`,[product,JSON.stringify({count,hours,label,batchId})]);
+  await db.query('COMMIT');
+  return {ok:true,product,batchId,keys:out};
+ }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
+}
 export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',encSecret=process.env.KEY_ENC_SECRET||'',authSecret=process.env.AUTH_SECRET||''}={}){
  return async(req,res)=>{
   for(const [k,v] of Object.entries(baseHeaders))res.setHeader(k,v);
@@ -208,6 +226,22 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
     }
     return send(res,200,{ok:errors.length===0,done,failed:errors.length,errors});
    }
+   if(req.method==='GET'&&pathname==='/api/admin/lots'){
+    throttle(req,45);
+    const rows=await getLots(pool);
+    return send(res,200,{ok:true,lots:rows.slice(0,5000),hasMore:rows.length>5000});
+   }
+   if(req.method==='GET'&&pathname==='/api/admin/keys/purge-preview'){
+    throttle(req,20);
+    const product=checkProd(new URL(req.url,'http://local').searchParams.get('product'));
+    return send(res,200,{ok:true,...await previewPurge(pool,product)});
+   }
+   if(req.method==='POST'&&pathname==='/api/admin/keys/purge'){
+    throttle(req,3);
+    const b=await body(req),product=checkProd(b.product);
+    try{return send(res,200,{ok:true,...await purgeProduct(pool,product,b)});}
+    catch(e){if(e instanceof PurgeError)throw new Failure(e.status,e.code,e.message);throw e;}
+   }
    if(req.method==='GET'&&pathname==='/api/admin/stats'){
     const q=await pool.query(`SELECT product,count(*)::integer AS total,count(*) FILTER(WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()))::integer AS active,count(*) FILTER(WHERE activated_at IS NOT NULL)::integer AS bound FROM ${SCHEMA}.keys GROUP BY product`);
     const resets=await pool.query(`SELECT count(*)::integer AS pending FROM ${SCHEMA}.reset_requests WHERE state='pending'`);
@@ -215,7 +249,7 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    }
    if(req.method==='GET'&&pathname==='/api/admin/licenses'){
     const product=checkProd(new URL(req.url,'http://local').searchParams.get('product'));
-    const q=await pool.query(`SELECT k.id,k.product,k.label,k.duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,k.key_ciphertext FROM ${SCHEMA}.keys k LEFT JOIN ${SCHEMA}.accounts a ON a.key_id=k.id WHERE k.product=$1 ORDER BY k.id DESC LIMIT 2000`,[product]);
+    const q=await pool.query(`SELECT k.id,k.product,k.label,k.duration_seconds,k.batch_id,k.issued_duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,k.key_ciphertext FROM ${SCHEMA}.keys k LEFT JOIN ${SCHEMA}.accounts a ON a.key_id=k.id WHERE k.product=$1 ORDER BY k.id DESC LIMIT 2000`,[product]);
     return send(res,200,{ok:true,licenses:q.rows.map(({key_ciphertext,...r})=>({...r,key:decrypt(key_ciphertext,encSecret)}))});
    }
    if(req.method==='GET'&&pathname==='/api/admin/resets'){
