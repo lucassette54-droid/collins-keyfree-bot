@@ -1,29 +1,47 @@
-# Collins External — bot de keys
+# Collins Key Free • Discord
 
-Bot Discord que entrega keys External por DM, com estoque cifrado, duração de uma hora, próximo pedido após duas horas da entrega, controle concorrente no Postgres e revisão manual. A análise automática é opcional: se OPENAI_API_KEY não estiver configurada ou o serviço falhar, o pedido fica pendente para revisão manual. Um print não comprova autenticidade nem titularidade de uma inscrição; análise automática pode errar. Dar uma key em troca de inscrição infringe os termos do YouTube; avalie esse risco antes de usar o fluxo.
+Bot de distribuição de keys com estoque cifrado, validação de licenças no Postgres, comprovante de inscrição revisado manualmente e entrega automática por DM após aprovação.
 
-## Comandos
+## Três categorias independentes
 
-- `/painel`: somente dono, publica instruções no canal configurado.
-- `/key print:<imagem>`: no canal configurado, solicita análise. PNG/JPEG/WebP de até 5 MB.
-- `/resgatar`: recupera key ainda válida ou resgata aprovação recente.
-- `/stock arquivo:<txt>` ou `/stock keys:<texto>`: apenas dono e apenas na DM do bot; uma key External por linha. A key é reservada ao estoque e terá seu vencimento ajustado para uma hora quando entregue.
-- `/pendentes`: somente dono, lista até três pedidos de revisão.
-- `/revisar id:<id> decisao:<Aprovar|Recusar>`: somente dono; ao aprovar, a pessoa recebe instrução por DM para usar `/resgatar` em até 15 minutos.
+| Aba no bot | Identificação na tabela `collins_private.licenses` |
+| --- | --- |
+| **External FiveM** | `product='external'` ou `product='fivem'` com `label` começando por `EXTERNAL FIVEM` |
+| **External FF** | `product='freefire'` |
+| **Internal FiveM** | `product='fivem'` sem a marcação `EXTERNAL FIVEM` |
 
-IDs configurados: canal `1579604618659495936`, administrador `1360135039786029149`. A liberação por key não associa a key ao hardware; quem receber a key pode compartilhá-la. Se a DM falhar durante uma solicitação, o bot apresenta a key em resposta privada temporária. A key já emitida pode ser recuperada enquanto estiver válida. Prints e identificadores são armazenados para revisão; não compartilhe o painel administrativo. Após 15 minutos, um pedido aprovado não resgatado precisa ser refeito.
+A classificação é feita consultando **product + label da licença cadastrada**, nunca confiando apenas no tipo informado pelo usuário. Não reativa keys revogadas nem altera o produto da licença. A marcação de categoria deve ser conferida na origem quando novos tipos de keys forem criados.
+
+### Comandos
+
+- `/stock` em DM com o bot, somente proprietário. Envie o TXT ou cole as keys em `keys`. **O bot separa cada key automaticamente**, mesmo quando o arquivo mistura categorias. Opcionalmente selecione `tipo` para aceitar somente as keys daquela aba. O retorno mostra quanto entrou em cada uma.
+- `/estoque`, somente proprietário. Exibe as três abas clicáveis: **External FiveM**, **External FF** e **Internal FiveM**, com disponíveis e entregues. Keys não são mostradas no painel.
+- `/key tipo:<categoria> print:<imagem>`, no canal configurado. O cliente escolhe a categoria e manda print (PNG/JPG/WebP até 5 MB).
+- `/pendentes`, somente proprietário. Lista ID, categoria, Discord ID e referência do comprovante para revisão.
+- `/revisar id:<id> decisao:<Aprovar|Recusar>`, somente proprietário. Aprovação tenta entregar por DM **somente do estoque da categoria solicitada**.
+- `/resgatar`: recuperar uma key ainda válida ou tentar receber uma key aprovada quando a DM foi bloqueada.
+- `/painel`, somente proprietário. Publica instruções e opções de pedido.
+
+O painel de geração tem três botões de escolha de categoria. Cada botão orienta o usuário para o comando `/key`; a distribuição é autorizada pelo pedido revisado, não pelo clique no botão.
+
+**Importante:** enquanto uma key estiver ativa, o sistema mantém um único resgate por usuário e o intervalo de duas horas após o vencimento, **independente da categoria**. Isso evita que uma pessoa receba simultaneamente keys de outras abas. Uma key de outra categoria não será enviada como substituta.
+
+## Banco e migração
+
+Usa o mesmo Postgres que o serviço de licenças. Execute a migração de categoria em `schema.sql` (ou use a migração correspondente do Supabase): ela adiciona `keyfree_private.requests.bucket` com três valores permitidos. A tabela de licenças não é alterada. Configure o acesso do usuário do bot aos esquemas privados `keyfree_private` e `collins_private`.
+
+**Importação:** as keys precisam existir antes em `collins_private.licenses`, ser válidas e estar desvinculadas. Copiar uma key ao bot não cria licença nova, e cada licença só entra uma vez no estoque. Por exemplo, licenças com a marcação `EXTERNAL FIVEM NAO APAGAR` são direcionadas para External FiveM, apesar de o produto base estar registrado como `fivem`.
 
 ## Implantação
 
-1. Aplique `schema.sql` no mesmo projeto Supabase usado pelo serviço de licenças. Ele cria `keyfree_private`; não apaga dados existentes. O usuário de banco do bot deve ter acesso a `keyfree_private` e às tabelas de licenças necessárias em `collins_private`. Mantenha a URL de conexão do banco em segredo.
-2. Suba este diretório em um repositório GitHub. Não suba `.env`, tokens ou arquivos de estoque.
-3. Crie um **Web Service** no Render e configure as variáveis diretamente na aba Environment: `DISCORD_TOKEN`, `DATABASE_URL` (URL do Postgres/pooler com TLS), e `STOCK_ENCRYPTION_KEY` (32 bytes aleatórios em base64; guarde essa chave com segurança e não a altere depois de inserir estoque). Opcional: `OPENAI_API_KEY` e `OPENAI_VISION_MODEL`. Para gerar `STOCK_ENCRYPTION_KEY` localmente: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
-4. Sem `OPENAI_API_KEY`, todos os prints vão para revisão manual. Ao configurar uma API de visão, imagens são enviadas à OpenAI; isso pode gerar custos e precisa ser informado aos participantes. O padrão de modelo é `gpt-4.1-mini` e pode ser configurado.
-5. O plano gratuito do Render pode hibernar o serviço, o que desconecta um bot de gateway; portanto, não garante disponibilidade contínua. Um worker pago é a opção para funcionamento contínuo.
-6. Inicie o serviço, confira `/health`, convide o bot com escopos `bot` e `applications.commands`, e execute `/painel`. Discord precisa permitir enviar mensagens no canal e DMs aos usuários quando disponíveis.
+1. Conecte o repositório a um Web Service ou worker Node 22 no Render; `npm ci --ignore-scripts` como build, `npm start` como start. Confirme o serviço correto antes de publicar.
+2. Configure **diretamente no Render**, nunca no GitHub: `DISCORD_TOKEN`, `DATABASE_URL`, `STOCK_ENCRYPTION_KEY`. A chave de estoque é de 32 bytes em base64 e não deve ser alterada depois de importar keys.
+3. Convide o bot com `bot` e `applications.commands`. Autorize enviar mensagens, incorporar links e consultar histórico no canal do painel.
+4. Teste `/stock` e `/estoque` com keys de teste de cada categoria. Depois verifique `/key`, `/pendentes`, `/revisar` e a DM. Use `npm test` para executar testes unitários.
+5. Tokens expostos devem ser rotacionados no Discord Developer Portal. Não publique prints de keys nem credenciais.
 
-O token do Discord compartilhado em conversa deve ser substituído no Discord Developer Portal e o novo inserido diretamente no Render. Nunca coloque tokens no código ou no GitHub. Teste com keys reservadas para testes; não publique nenhuma key real em canal público.
+Um print não demonstra de forma confiável que alguém está realmente inscrito no YouTube. Por isso o fluxo deixa a decisão para um moderador. Incentivar inscrições em troca de recompensas pode contrariar as políticas do YouTube; avalie esse risco antes de usar a promoção.
 
-## Testes
+## Notas de segurança
 
-`npm ci --ignore-scripts` seguido de `npm test`. Os testes unitários usam objetos de banco simulados; não substituem testes de integração em Postgres, Discord e Render. Execute um teste real controlado antes de anunciar o serviço.
+Estoque criptografado com AES-GCM, consultas parametrizadas, autorização por ID de proprietário e respostas privadas no Discord. Não exponha keys nos canais públicos. Se uma DM falhar, o resgate fica reservado e pode ser recuperado pelo próprio usuário.
