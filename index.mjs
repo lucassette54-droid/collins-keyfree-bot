@@ -6,7 +6,7 @@ import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCoun
 import {hasRequiredDiscordAccess,ACCESS_DENIED_MESSAGE} from './access.mjs';
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel} from './proof.mjs';
 
-const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,OPENAI_API_KEY,OPENAI_VISION_MODEL='gpt-4.1-mini',WATCH_CHANNEL_IMAGES='false',VISION_SECOND_PASS='true'}=process.env;
+const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
 const cipher=cipherTools(STOCK_ENCRYPTION_KEY),pool=new pg.Pool({connectionString:DATABASE_URL,ssl:{rejectUnauthorized:true},max:5});
 const watchImages=WATCH_CHANNEL_IMAGES==='true';
@@ -177,18 +177,18 @@ function proofEmbed(id,evidence){
   if(e.channel_identity)context.push('**Canal:** '+identityLabel(e.channel_identity));
   if(e.button_text)context.push('**Botão identificado:** '+safe(e.button_text).slice(0,65));
   if(Number.isFinite(e.confidence)&&e.confidence>0){
-    context.push('**Confiança da leitura visual:** '+Math.round(e.confidence*100)+'% (não é prova de inscrição)');
+    context.push('**Confiança da leitura de texto (OCR):** '+Math.round(e.confidence*100)+'% (não é prova de inscrição)');
   }
   if(e.reason)context.push('**Análise:** '+safe(e.reason).slice(0,230));
-  if(e.review_passes===2)context.push('**Conferência extra:** realizada por análise adicional.');
+  if(e.engine==='ocr_local')context.push('**Motor:** OCR local, sem API paga.');
   return new EmbedBuilder()
     .setColor(green?0x22c55e:red?0xdc2626:0xf59e0b)
-    .setTitle(green?'✅ CHECKER VERDE: PRINT VISUALMENTE COMPATÍVEL':red?'❌ PRINT NÃO COMPATÍVEL':'⚠️ PRINT EM REVISÃO')
+    .setTitle(green?'✅ CHECKER GRATUITO: PRINT COMPATÍVEL':red?'❌ PRINT NÃO COMPATÍVEL':'⚠️ PRINT EM REVISÃO')
     .setDescription([
       '**Pedido #'+id+'**',visualStatusLabel(e.status),
       ...context,
       '',
-      'O idioma ou o nome exibido podem variar. Uma imagem NÃO confirma uma inscrição verdadeira no YouTube.',
+      'Leitura automática de texto, sem IA paga. O nome exibido pode mudar, mas sem @handle visível o resultado será inconclusivo. Um print NÃO comprova inscrição real.',
       '**O cargo só é entregue após a aprovação da equipe**, pelo comando /revisar.'
     ].join('\n'));
 }
@@ -201,10 +201,7 @@ async function createProofRequest(userId,attachment){
     [userId,attachment.url,hash]);
   if(!created.rowCount)return null;
   const id=created.rows[0].id;
-  const evidence=await analyzeSubscriptionEvidence({
-    bytes:proof,mimeType,apiKey:OPENAI_API_KEY,model:OPENAI_VISION_MODEL,
-    checkRenamedChannelTwice:VISION_SECOND_PASS!=='false'
-  });
+  const evidence=await analyzeSubscriptionEvidence({bytes:proof,mimeType});
   await pool.query(
     'UPDATE keyfree_private.requests SET visual_check=$1,visual_checked_at=now(),visual_evidence=$2::jsonb WHERE id=$3',
     [evidence.status,JSON.stringify(evidence),id]
