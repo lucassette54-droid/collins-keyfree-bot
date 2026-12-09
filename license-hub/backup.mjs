@@ -3,10 +3,17 @@ import crypto from 'node:crypto';
 const S='collins_hub_private';
 const LIMIT=25*1024*1024;
 export const COLUMNS={
- keys:['id','product','key_hash','key_ciphertext','label','duration_seconds','created_at','activated_at','expires_at','revoked_at','last_login_at'],
+ batches:['id','product','label','duration_seconds','issued_count','created_at'],
+ keys:['id','product','key_hash','key_ciphertext','label','duration_seconds','created_at','activated_at','expires_at','revoked_at','last_login_at','batch_id'],
  accounts:['id','product','key_id','username','password_hash','hwid_hash','created_at','last_login_at'],
  reset_requests:['id','account_id','state','created_at','decided_at'],
  audit:['id','product','key_id','action','created_at','details']
+};
+const LEGACY_COLUMNS={
+ keys:COLUMNS.keys.filter(x=>x!=='batch_id'),
+ accounts:COLUMNS.accounts,
+ reset_requests:COLUMNS.reset_requests,
+ audit:COLUMNS.audit
 };
 const entries=Object.entries(COLUMNS);
 const countRows=rows=>Object.fromEntries(Object.entries(rows).map(([name,list])=>[name,list.length]));
@@ -24,7 +31,7 @@ export async function collectBackup(pool){
    rows[table]=q.rows;
   }
   await client.query('COMMIT');
-  return {format:'collins-license-snapshot-v1',createdAt:new Date().toISOString(),rows};
+  return {format:'collins-license-snapshot-v2',createdAt:new Date().toISOString(),rows};
  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
  finally{client.release();}
 }
@@ -54,13 +61,19 @@ export function decryptBackup(bytes,secret){
  validateBackup(snapshot);
  return snapshot;
 }
+function columnsFor(snapshot){
+ if(snapshot?.format==='collins-license-snapshot-v2')return COLUMNS;
+ if(snapshot?.format==='collins-license-snapshot-v1')return LEGACY_COLUMNS;
+ throw Error('BACKUP_SCHEMA_MISMATCH');
+}
 export function validateBackup(snapshot){
- if(snapshot?.format!=='collins-license-snapshot-v1'||!snapshot.rows||typeof snapshot.rows!=='object'||Array.isArray(snapshot.rows))
+ const columnsMap=columnsFor(snapshot);
+ if(!snapshot.rows||typeof snapshot.rows!=='object'||Array.isArray(snapshot.rows))
   throw Error('BACKUP_SCHEMA_MISMATCH');
  const actual=Object.keys(snapshot.rows).sort().join(',');
- if(actual!==Object.keys(COLUMNS).sort().join(','))throw Error('BACKUP_SCHEMA_MISMATCH');
+ if(actual!==Object.keys(columnsMap).sort().join(','))throw Error('BACKUP_SCHEMA_MISMATCH');
  let total=0;
- for(const [table,columns] of entries){
+ for(const [table,columns] of Object.entries(columnsMap)){
   const rows=snapshot.rows[table];
   if(!Array.isArray(rows))throw Error('BACKUP_SCHEMA_MISMATCH');
   total+=rows.length;
@@ -73,7 +86,7 @@ export function validateBackup(snapshot){
  return countRows(snapshot.rows);
 }
 export async function restoreBackup(pool,snapshot){
- const counts=validateBackup(snapshot),client=await pool.connect();
+ const counts=validateBackup(snapshot),restoreEntries=Object.entries(columnsFor(snapshot)),client=await pool.connect();
  try{
   await client.query('BEGIN');
   // Prevent concurrent restores from entering the same empty database.
@@ -82,7 +95,7 @@ export async function restoreBackup(pool,snapshot){
    const q=await client.query('SELECT COUNT(*)::bigint AS n FROM '+S+'.'+table);
    if(BigInt(q.rows[0].n)!==0n)throw Error('TARGET_NOT_EMPTY');
   }
-  for(const [table,columns] of entries){
+  for(const [table,columns] of restoreEntries){
    const rows=snapshot.rows[table];
    for(let start=0;start<rows.length;start+=100){
     const chunk=rows.slice(start,start+100),values=[];

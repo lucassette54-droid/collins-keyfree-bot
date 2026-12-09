@@ -32,6 +32,21 @@ ALTER TABLE collins_hub_private.keys ADD CONSTRAINT keys_product_check CHECK (pr
 ALTER TABLE collins_hub_private.accounts DROP CONSTRAINT IF EXISTS accounts_product_check;
 ALTER TABLE collins_hub_private.accounts ADD CONSTRAINT accounts_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid'));
 
+
+-- Each future issuance is preserved as its own identifiable batch.
+-- Existing keys keep batch_id = NULL and remain untouched.
+CREATE TABLE IF NOT EXISTS collins_hub_private.batches (
+ id bigserial PRIMARY KEY,
+ product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid')),
+ label text NOT NULL DEFAULT '',
+ duration_seconds integer NOT NULL CHECK (duration_seconds BETWEEN 60 AND 315360000),
+ issued_count integer NOT NULL CHECK (issued_count BETWEEN 1 AND 100),
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS hub_batches_product_created ON collins_hub_private.batches(product,created_at DESC);
+ALTER TABLE collins_hub_private.keys ADD COLUMN IF NOT EXISTS batch_id bigint REFERENCES collins_hub_private.batches(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS hub_keys_batch_id ON collins_hub_private.keys(batch_id) WHERE batch_id IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS collins_hub_private.reset_requests (
  id bigserial PRIMARY KEY,
  account_id bigint NOT NULL REFERENCES collins_hub_private.accounts(id) ON DELETE CASCADE,

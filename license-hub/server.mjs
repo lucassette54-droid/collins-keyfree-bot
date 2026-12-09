@@ -107,7 +107,51 @@ export async function adminAccountAction(pool,b){
   throw e;
  }finally{db.release();}
 }
-export async function issueKeys(pool,b,secret){const product=checkProd(b.product),count=Number(b.count),hours=Number(b.hours),label=String(b.label||'').trim();if(!Number.isSafeInteger(count)||count<1||count>100||!Number.isSafeInteger(hours)||hours<1||hours>87600||label.length>100)throw new Failure(400,'INVALID_INPUT','Máximo 100 keys por lote; validade de 1 até 87.600 horas.');const db=await pool.connect(),out=[];try{await db.query('BEGIN');for(let j=0;j<count;j++){const key=newKey(),h=sha(key),enc=encrypt(key,secret);const r=await db.query(`INSERT INTO ${SCHEMA}.keys(product,key_hash,key_ciphertext,label,duration_seconds) VALUES($1,$2,$3,$4,$5) RETURNING id`,[product,h,enc,label,hours*3600]);out.push({id:r.rows[0].id,key});}await db.query(`INSERT INTO ${SCHEMA}.audit(product,action,details) VALUES($1,'generate',$2)`,[product,JSON.stringify({count,hours,label})]);await db.query('COMMIT');return {ok:true,product,keys:out};}catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}}
+export async function issueKeys(pool,b,secret){
+ const product=checkProd(b.product),count=Number(b.count),hours=Number(b.hours),label=String(b.label||'').trim();
+ if(!Number.isSafeInteger(count)||count<1||count>100||!Number.isSafeInteger(hours)||hours<1||hours>87600||label.length>100)
+  throw new Failure(400,'INVALID_INPUT','Máximo 100 keys por lote; validade de 1 até 87.600 horas.');
+ const db=await pool.connect(),out=[];
+ try{
+  await db.query('BEGIN');
+  // Every generation operation has a durable batch identity, even when its
+  // label and validity are identical to those of another generation.
+  const batch=await db.query('INSERT INTO '+SCHEMA+'.batches(product,label,duration_seconds,issued_count) VALUES($1,$2,$3,$4) RETURNING id',[product,label,hours*3600,count]);
+  const batchId=batch.rows[0].id;
+  for(let j=0;j<count;j++){
+   const key=newKey(),h=sha(key),enc=encrypt(key,secret);
+   const r=await db.query('INSERT INTO '+SCHEMA+'.keys(product,key_hash,key_ciphertext,label,duration_seconds,batch_id) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[product,h,enc,label,hours*3600,batchId]);
+   out.push({id:r.rows[0].id,key});
+  }
+  await db.query('INSERT INTO '+SCHEMA+".audit(product,action,details) VALUES($1,'generate',$2)",[product,JSON.stringify({batchId,count,hours,label})]);
+  await db.query('COMMIT');
+  return {ok:true,product,batchId,keys:out};
+ }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
+}
+// The purge operation never accepts scope="all" or a list of products.
+// It removes accounts (and their HWID reset requests) before deleting keys,
+// while preserving audit records. The expected counts prevent stale previews.
+export async function purgeProductKeys(pool,b){
+ const product=checkProd(b.product),expectedKeys=Number(b.expectedKeys),expectedAccounts=Number(b.expectedAccounts);
+ if(b.confirm!=='EXCLUIR '+product||!Number.isSafeInteger(expectedKeys)||expectedKeys<1||!Number.isSafeInteger(expectedAccounts)||expectedAccounts<0)
+  throw new Failure(400,'PURGE_CONFIRMATION_REQUIRED','Confirme o produto e os totais antes de excluir.');
+ const db=await pool.connect();
+ try{
+  await db.query('BEGIN');
+  await db.query('LOCK TABLE '+SCHEMA+'.keys, '+SCHEMA+'.accounts, '+SCHEMA+'.reset_requests, '+SCHEMA+'.batches IN SHARE ROW EXCLUSIVE MODE');
+  const keyCount=Number((await db.query('SELECT count(*)::integer AS n FROM '+SCHEMA+'.keys WHERE product=$1',[product])).rows[0].n);
+  const accountCount=Number((await db.query('SELECT count(*)::integer AS n FROM '+SCHEMA+'.accounts WHERE product=$1',[product])).rows[0].n);
+  if(keyCount!==expectedKeys||accountCount!==expectedAccounts)
+   throw new Failure(409,'PURGE_STALE_PREVIEW','As quantidades mudaram. Confira novamente antes de excluir.');
+  const accounts=await db.query('DELETE FROM '+SCHEMA+'.accounts WHERE product=$1',[product]);
+  const keys=await db.query('DELETE FROM '+SCHEMA+'.keys WHERE product=$1',[product]);
+  const batches=await db.query('DELETE FROM '+SCHEMA+'.batches WHERE product=$1',[product]);
+  if(keys.rowCount!==keyCount||accounts.rowCount!==accountCount)throw Error('PURGE_COUNT_MISMATCH');
+  await db.query('INSERT INTO '+SCHEMA+".audit(product,action,details) VALUES($1,'purge_product_keys',$2)",[product,JSON.stringify({deletedKeys:keyCount,deletedAccounts:accountCount,deletedBatches:batches.rowCount})]);
+  await db.query('COMMIT');
+  return {ok:true,product,deletedKeys:keyCount,deletedAccounts:accountCount,deletedBatches:batches.rowCount};
+ }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
+}
 export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',encSecret=process.env.KEY_ENC_SECRET||'',authSecret=process.env.AUTH_SECRET||''}={}){
  return async(req,res)=>{
   for(const [k,v] of Object.entries(baseHeaders))res.setHeader(k,v);
@@ -208,6 +252,33 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
     }
     return send(res,200,{ok:errors.length===0,done,failed:errors.length,errors});
    }
+   if(req.method==='GET'&&pathname==='/api/admin/batches'){
+    const param=new URL(req.url,'http://local').searchParams.get('product');
+    const product=param&&param!=='all'?checkProd(param):null;
+    const q=await pool.query(
+     "SELECT b.id,b.product,b.label,b.duration_seconds,b.issued_count,b.created_at, "+
+     "count(k.id)::integer AS remaining, "+
+     "count(k.id) FILTER (WHERE k.activated_at IS NULL AND k.revoked_at IS NULL)::integer AS unused, "+
+     "count(k.id) FILTER (WHERE k.activated_at IS NOT NULL AND k.revoked_at IS NULL AND k.expires_at>now())::integer AS active, "+
+     "count(k.id) FILTER (WHERE k.revoked_at IS NOT NULL)::integer AS revoked, "+
+     "count(k.id) FILTER (WHERE k.revoked_at IS NULL AND k.expires_at<=now())::integer AS expired "+
+     "FROM "+SCHEMA+".batches b LEFT JOIN "+SCHEMA+".keys k ON k.batch_id=b.id "+
+     "WHERE ($1::text IS NULL OR b.product=$1) "+
+     "GROUP BY b.id ORDER BY b.id DESC LIMIT 1500",[product]);
+    return send(res,200,{ok:true,batches:q.rows,limit:1500});
+   }
+   if(req.method==='GET'&&pathname==='/api/admin/keys/purge-preview'){
+    const product=checkProd(new URL(req.url,'http://local').searchParams.get('product'));
+    const [keys,accounts]=await Promise.all([
+     pool.query('SELECT count(*)::integer AS n FROM '+SCHEMA+'.keys WHERE product=$1',[product]),
+     pool.query('SELECT count(*)::integer AS n FROM '+SCHEMA+'.accounts WHERE product=$1',[product])
+    ]);
+    return send(res,200,{ok:true,product,keys:keys.rows[0].n,accounts:accounts.rows[0].n});
+   }
+   if(req.method==='POST'&&pathname==='/api/admin/keys/purge'){
+    throttle(req,3);
+    return send(res,200,await purgeProductKeys(pool,await body(req)));
+   }
    if(req.method==='GET'&&pathname==='/api/admin/stats'){
     const q=await pool.query(`SELECT product,count(*)::integer AS total,count(*) FILTER(WHERE revoked_at IS NULL AND (expires_at IS NULL OR expires_at>now()))::integer AS active,count(*) FILTER(WHERE activated_at IS NOT NULL)::integer AS bound FROM ${SCHEMA}.keys GROUP BY product`);
     const resets=await pool.query(`SELECT count(*)::integer AS pending FROM ${SCHEMA}.reset_requests WHERE state='pending'`);
@@ -215,7 +286,7 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    }
    if(req.method==='GET'&&pathname==='/api/admin/licenses'){
     const product=checkProd(new URL(req.url,'http://local').searchParams.get('product'));
-    const q=await pool.query(`SELECT k.id,k.product,k.label,k.duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,k.key_ciphertext FROM ${SCHEMA}.keys k LEFT JOIN ${SCHEMA}.accounts a ON a.key_id=k.id WHERE k.product=$1 ORDER BY k.id DESC LIMIT 2000`,[product]);
+    const q=await pool.query(`SELECT k.id,k.product,k.label,k.duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,k.batch_id,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,k.key_ciphertext FROM ${SCHEMA}.keys k LEFT JOIN ${SCHEMA}.accounts a ON a.key_id=k.id WHERE k.product=$1 ORDER BY k.id DESC LIMIT 2000`,[product]);
     return send(res,200,{ok:true,licenses:q.rows.map(({key_ciphertext,...r})=>({...r,key:decrypt(key_ciphertext,encSecret)}))});
    }
    if(req.method==='GET'&&pathname==='/api/admin/resets'){
