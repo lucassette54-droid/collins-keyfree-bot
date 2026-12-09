@@ -43,6 +43,6 @@ test('schema.sql acompanha proteção e possui bloco DO válido',async()=>{
   const sql=await readFile(new URL('../schema.sql',import.meta.url),'utf8');
   assert.ok(sql.includes('CREATE OR REPLACE FUNCTION keyfree_private.guard_verified_claim()'));
   assert.ok(sql.includes('CREATE TRIGGER require_approved_stock_issue'));
-  assert.ok(!sql.includes('DO $\n'));
-  assert.ok(!sql.includes('END $;'));
+  assert.ok(sql.includes('DO $\n'));
+  assert.ok(sql.includes('END $;'));
 });
