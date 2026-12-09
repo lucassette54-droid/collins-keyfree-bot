@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {isDiscordId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from '../manual-verification.mjs';
+
+const userId='123456789012345678';
+const ownerId='987654321098765432';
+const messageId='123456789012345679';
+const channelId='123456789012345680';
+const url='https://cdn.discordapp.com/attachments/111/222/proof.png?ex=a&is=b';
+function message(overrides={}){
+  return {id:messageId,channelId,guildId:'123456789012345681',author:{id:userId,bot:false},
+    attachments:new Map([['image',{url,contentType:'image/png',size:12000}]]),...overrides};
+}
+test('IDs Discord devem ser snowflakes e somente imagens válidas podem ser verificadas',()=>{
+  assert.equal(isDiscordId(userId),true);
+  assert.equal(isDiscordId(messageId),true);
+  for(const bad of ['15','abc','12345678901234567x',undefined,null,'1234567890123456789012'])
+    assert.equal(isDiscordId(bad),false);
+  assert.equal(proofAttachment(message())?.url,url);
+  assert.equal(proofAttachment(message({attachments:new Map()})),null);
+  assert.equal(proofAttachment(message({attachments:new Map([['bad',{url,contentType:'text/plain',size:3}]])})),null);
+  assert.equal(proofAttachment(message({attachments:new Map([['big',{url,contentType:'image/png',size:10*1024*1024}]])})),null);
+  assert.deepEqual(sourceFromMessage(message()),{source_message_id:messageId,source_channel_id:channelId});
+  assert.deepEqual(sourceFromMessage({id:'wrong',channelId}),{});
+});
+test('imagem antiga é reconhecida mesmo quando parâmetros de URL mudaram',()=>{
+  assert.equal(sameDiscordAttachment(url,'https://cdn.discordapp.com/attachments/111/222/proof.png?ex=other'),true);
+  assert.equal(sameDiscordAttachment(url,'https://cdn.discordapp.com/attachments/111/222/other.png'),false);
+  assert.equal(sameDiscordAttachment(url,'https://example.com/attachments/111/222/proof.png'),false);
+});
+function mockedDb(status='rejected',options={}){
+  const calls=[],row={id:'45',discord_user:userId,status,visual_evidence:{},image_url:url};
+  const query=async(sql,params)=>{
+    calls.push({sql,params});
+    if(sql.includes('SELECT id,discord_user,status'))return {rows:options.empty?[]:[row],rowCount:options.empty?0:1};
+    if(sql.startsWith('UPDATE '))return {rowCount:options.updateFail?0:1};
+    return {rowCount:0,rows:[]};
+  };
+  let released=0;
+  return {pool:{connect:async()=>({query,release(){released++;}})},calls,get released(){return released;}};
+}
+test('manual concede cargo primeiro, grava evidência da aprovação e dá commit',async()=>{
+  const db=mockedDb();
+  const result=await approveStoredRequest({
+    pool:db.pool,requestId:'45',bucket:'external_fivem',reviewerId:ownerId,
+    source:{source_message_id:messageId,source_channel_id:channelId},
+    grantAccess:async uid=>{assert.equal(uid,userId);db.calls.push({sql:'GRANT_ROLE'});}
+  });
+  const actions=db.calls.map(x=>x.sql);
+  assert.ok(actions.indexOf('GRANT_ROLE')<actions.findIndex(x=>x.startsWith('UPDATE ')));
+  assert.equal(actions[0],'BEGIN');
+  assert.equal(actions.at(-1),'COMMIT');
+  assert.match(actions[1],/FOR UPDATE/);
+  assert.equal(result.id,'45');
+  assert.equal(result.wasApproved,false);
+  assert.equal(result.userId,userId);
+  const payload=JSON.parse(db.calls.find(x=>x.sql.startsWith('UPDATE')).params[1]);
+  assert.equal(payload.manual_review,true);
+  assert.equal(payload.manual_reviewer,ownerId);
+  assert.equal(payload.source_message_id,messageId);
+  assert.equal(db.released,1);
+});
+test('falha em dar cargo provoca rollback e não grava approved',async()=>{
+  const db=mockedDb('pending');
+  await assert.rejects(approveStoredRequest({
+    pool:db.pool,requestId:'45',bucket:'external_fivem',reviewerId:ownerId,
+    grantAccess:async()=>{throw Error('no ManageRoles');}
+  }),/no ManageRoles/);
+  assert.equal(db.calls.at(-1).sql,'ROLLBACK');
+  assert.equal(db.calls.some(x=>x.sql.startsWith('UPDATE')),false);
+  assert.equal(db.released,1);
+});
+test('pedido aprovado revalida cargo sem duplicar registro; pedido ausente falha',async()=>{
+  const db=mockedDb('approved');let calls=0;
+  const result=await approveStoredRequest({pool:db.pool,requestId:'45',bucket:'external_fivem',reviewerId:ownerId,
+    grantAccess:async()=>{calls++;}});
+  assert.equal(result.wasApproved,true);
+  assert.equal(calls,1);
+  assert.equal(db.calls.filter(x=>x.sql.startsWith('UPDATE')).length,0);
+  const missing=mockedDb('pending',{empty:true});
+  await assert.rejects(approveStoredRequest({pool:missing.pool,requestId:'45',bucket:'external_fivem',reviewerId:ownerId,
+    grantAccess:async()=>{calls++;}}),/não encontrado/);
+  assert.equal(calls,1);
+  assert.equal(missing.calls.at(-1).sql,'ROLLBACK');
+});
+test('conflito de atualização nunca vira aprovação silenciosa',async()=>{
+  const db=mockedDb('rejected',{updateFail:true});
+  await assert.rejects(approveStoredRequest({pool:db.pool,requestId:'45',bucket:'external_fivem',reviewerId:ownerId,
+    grantAccess:async()=>{}}),/alterado/);
+  assert.equal(db.calls.at(-1).sql,'ROLLBACK');
+});
+test('clique direito e slash são exclusivos do dono e marcam a imagem original',async()=>{
+  const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(code.includes("new ContextMenuCommandBuilder().setName('Verificar print')"));
+  assert.ok(code.includes("new SlashCommandBuilder().setName('verificar')"));
+  assert.ok(code.includes('if(i.isMessageContextMenuCommand())'));
+  assert.ok(code.includes("if(!isOwner(i))return i.reply"));
+  assert.ok(code.includes("if(i.commandName!=='Verificar print')return"));
+  assert.ok(code.includes("'verificar','pendentes'"));
+  assert.ok(code.includes('manuallyApproveMessage(i.targetMessage,i.user.id)'));
+  assert.ok(code.includes("message?.channelId!==channel.id"));
+  assert.ok(code.includes('message.author?.bot'));
+  assert.ok(code.includes('await markApprovedMessage(message,result.id,!result.wasApproved)'));
+  assert.ok(code.includes("await message.react('✅')"));
+  assert.ok(code.includes('ON CONFLICT (discord_user) WHERE status='));
+  assert.ok(code.includes('WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='));
+  assert.ok(code.includes('await rest.put(Routes.applicationCommands(client.user.id),{body:commands})'));
+  assert.ok(code.includes('source_message_id'));
+});
