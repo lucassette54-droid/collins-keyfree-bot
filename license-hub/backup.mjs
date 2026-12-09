@@ -88,7 +88,7 @@ export async function restoreBackup(pool,snapshot){
    const rows=snapshot.rows[table];
    for(let start=0;start<rows.length;start+=100){
     const chunk=rows.slice(start,start+100),values=[];
-    const tuples=chunk.map(row=>'('+columns.map(key=>{values.push(table==='keys'&&key==='issued_duration_seconds'&&row[key]===undefined?row.duration_seconds:(row[key]===undefined?null:row[key]));return '
+    const tuples=chunk.map(row=>'('+columns.map(key=>{values.push(table==='keys'&&key==='issued_duration_seconds'&&row[key]===undefined?row.duration_seconds:(row[key]===undefined?null:row[key]));return String.fromCharCode(36)+values.length;}).join(',')+')');
     await client.query('INSERT INTO '+S+'.'+table+'('+columns.join(',')+') VALUES '+tuples.join(','),values);
    }
    await client.query("SELECT setval(pg_get_serial_sequence('"+S+'.'+table+"','id'),GREATEST(COALESCE((SELECT MAX(id) FROM "+S+'.'+table+"),0),1),(SELECT COUNT(*)>0 FROM "+S+'.'+table+"))");
