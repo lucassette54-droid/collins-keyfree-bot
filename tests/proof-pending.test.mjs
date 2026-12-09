@@ -11,7 +11,7 @@ test('reenvio imediato substitui pedido pendente sem espera ou mensagem de bloqu
   assert.ok(source.includes("ON CONFLICT (discord_user) WHERE status='pending'"));
   assert.ok(source.includes('DO UPDATE SET image_url=excluded.image_url'));
   assert.ok(source.includes('const proof=await createProofRequest(i.user.id,i.options.getAttachment(\'print\'))'));
-  assert.ok(source.includes('const created=await createProofRequest(message.author.id,image)'));
+  assert.ok(source.includes('const created=await createProofRequest(message.author.id,image,message)'));
   assert.ok(!source.includes('if(recent.rowCount)return;'));
   assert.ok(!source.includes("ON CONFLICT DO NOTHING RETURNING id"));
 });
