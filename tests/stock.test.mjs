@@ -1,42 +1,102 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addStock,keyHash,parseStockInput} from '../core.mjs';
+import {addStock,claim,classifyLicense,getStockCounts,parseStockInput,keyHash} from '../core.mjs';
 
-test('stock distingue licença revogada de produto incompatível sem inserir nenhuma delas', async () => {
-  const keys=Array.from({length:7},(_,n)=>'COLL-'+String(n+1).padStart(24,'A'));
-  const data=[
-    {id:1,product:'external',revoked_at:null,assigned:false},
-    {id:2,product:'external',revoked_at:'2026-12-08T00:00:00Z',assigned:false},
-    {id:3,product:'fivem',revoked_at:null,assigned:false},
-    {id:4,product:'freefire',revoked_at:null,assigned:false},
-    {id:5,product:'external',revoked_at:null,assigned:true},
-    null,
-    {id:7,product:'external',revoked_at:null,assigned:false}
-  ];
-  const licenses=new Map(keys.map((key,n)=>[keyHash(key),data[n]]));
-  const sqlCalls=[],inserted=[];
-  const db={
-    async query(sql,params=[]){
-      sqlCalls.push(sql);
-      if(sql.startsWith('SELECT l.id,l.product,l.revoked_at')){
-        const license=licenses.get(params[0]);return {rowCount:license?1:0,rows:license?[license]:[]};
-      }
-      if(sql.startsWith('INSERT INTO keyfree_private.stock')){
-        inserted.push(params[0]);return {rowCount:params[0]===7?0:1,rows:[]};
-      }
-      return {rowCount:0,rows:[]};
-    },
-    release(){}
-  };
-  const result=await addStock({connect:async()=>db},keys,{seal:k=>'sealed:'+k});
-  assert.deepEqual(result,{added:1,unknown:1,revoked:1,incompatible:2,incompatibleFivem:1,incompatibleFreefire:1,incompatibleOther:0,assigned:1,alreadyStocked:1});
-  assert.deepEqual(inserted,[1,7]);
-  assert.ok(sqlCalls.includes('COMMIT'));
-  assert.ok(!sqlCalls.includes('ROLLBACK'));
+const key=n=>'COLL-'+n.toString(16).toUpperCase().padStart(24,'0');
+
+test('classifica External FiveM pela label, sem confundir com Internal FiveM',()=>{
+  assert.equal(classifyLicense({product:'fivem',label:'EXTERNAL FIVEM NAO APAGAR'}),'external_fivem');
+  assert.equal(classifyLicense({product:'external',label:''}),'external_fivem');
+  assert.equal(classifyLicense({product:'freefire',label:'KEY-MENSAL'}),'external_ff');
+  assert.equal(classifyLicense({product:'fivem',label:''}),'internal_fivem');
+  assert.equal(classifyLicense({product:'roblox'}),null);
 });
 
-test('linhas repetidas e inválidas são informadas sem esconder keys válidas',()=>{
-  const key='COLL-'+'A'.repeat(24);
-  const value=parseStockInput(key+'\n'+key+'\nINVÁLIDA\n');
-  assert.deepEqual(value,{keys:[key],invalid:1,repeated:1});
+test('estoque importa três categorias, rejeitando revogadas e repetidas',async()=>{
+  const keys=Array.from({length:9},(_,n)=>key(n+1));
+  const data=[
+    {id:1,product:'external',label:'',revoked_at:null,assigned:false},
+    {id:2,product:'fivem',label:'EXTERNAL FIVEM NAO APAGAR',revoked_at:null,assigned:false},
+    {id:3,product:'freefire',label:'KEY-DIARIO',revoked_at:null,assigned:false},
+    {id:4,product:'fivem',label:'',revoked_at:null,assigned:false},
+    {id:5,product:'freefire',label:'',revoked_at:'2026-12-08T00:00:00Z',assigned:false},
+    {id:6,product:'fivem',label:'',revoked_at:null,assigned:true},
+    null,
+    {id:8,product:'roblox',label:'',revoked_at:null,assigned:false},
+    {id:9,product:'fivem',label:'EXTERNAL FIVEM NAO APAGAR',revoked_at:null,assigned:false}
+  ];
+  const licenses=new Map(keys.map((text,n)=>[keyHash(text),data[n]]));
+  const inserted=[];
+  const db={
+    async query(sql,params=[]){
+      if(sql.includes('FROM collins_private.licenses l WHERE l.key_hash=$1')){
+        const lic=licenses.get(params[0]);return {rowCount:lic?1:0,rows:lic?[lic]:[]};
+      }
+      if(sql.startsWith('INSERT INTO keyfree_private.stock')){
+        inserted.push(params[0]);return {rowCount:params[0]===9?0:1};
+      }
+      return {rowCount:0,rows:[]};
+    },release(){}
+  };
+  const result=await addStock({connect:async()=>db},keys,{seal:k=>'encrypted:'+k});
+  assert.deepEqual(result,{added:4,unknown:1,revoked:1,assigned:1,alreadyStocked:1,
+    incompatibleOther:1,wrongCategory:0,byCategory:{external_fivem:2,external_ff:1,internal_fivem:1}});
+  assert.deepEqual(inserted,[1,2,3,4,9]);
+
+  inserted.length=0;
+  const selected=await addStock({connect:async()=>db},keys,{seal:k=>'encrypted:'+k},'external_fivem');
+  assert.equal(selected.added,2);
+  assert.equal(selected.wrongCategory,2);
+  assert.deepEqual(inserted,[1,2,9]);
+});
+
+test('claim não reutiliza key ativa de outra categoria',async()=>{
+  let count=0;
+  const db={
+    async query(sql){
+      if(sql.includes('FROM keyfree_private.claims c JOIN keyfree_private.stock')){
+        return {rowCount:1,rows:[{bucket:'external_fivem',usable:true,expires_at:'2099-01-01T00:00:00Z'}]};
+      }
+      count++;return {rowCount:0,rows:[]};
+    },release(){}
+  };
+  const result=await claim({connect:async()=>db},'123456789012345678',{open:()=>{throw Error('Não deve descriptografar');}},'internal_fivem');
+  assert.equal(result.kind,'active_other');
+  assert.equal(result.bucket,'external_fivem');
+});
+
+test('consulta de claim filtra categoria no SQL, não só na interface',async()=>{
+  const calls=[];
+  const db={
+    async query(sql,params=[]){
+      calls.push({sql,params});
+      if(sql.includes('FROM keyfree_private.claims c JOIN keyfree_private.stock'))return {rowCount:0,rows:[]};
+      if(sql.includes('FROM keyfree_private.stock s'))return {rowCount:0,rows:[]};
+      return {rowCount:0,rows:[]};
+    },release(){}
+  };
+  const result=await claim({connect:async()=>db},'123456789012345678',{open:()=>''},'external_ff');
+  assert.equal(result.kind,'empty');
+  const stock=calls.find(c=>c.sql.includes('FROM keyfree_private.stock s'));
+  assert.ok(stock.sql.includes('l.product'));
+  assert.ok(stock.sql.includes('=$1'));
+  assert.deepEqual(stock.params,['external_ff']);
+});
+
+test('contadores apresentam cada aba separadamente',async()=>{
+  const db={query:async sql=>({rows:[
+    {bucket:'external_fivem',available:'30',issued:'2'},
+    {bucket:'external_ff',available:'12',issued:'5'}
+  ]})};
+  const counts=await getStockCounts(db);
+  assert.deepEqual(counts,{
+    external_fivem:{available:30,issued:2},
+    external_ff:{available:12,issued:5},
+    internal_fivem:{available:0,issued:0}
+  });
+});
+
+test('repetidas e inválidas não se misturam ao estoque',()=>{
+  const good=key(9);
+  assert.deepEqual(parseStockInput(good+'\n'+good+'\nINVALIDA\n'),{keys:[good],invalid:1,repeated:1});
 });
