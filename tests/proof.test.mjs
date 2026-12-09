@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {analyzeSubscriptionEvidence,analyzeSubscriptionScreenshot,evaluateOCRText,visualStatusLabel,identityLabel,ocrLanguages,mergeOCRPasses} from '../proof.mjs';
+import {analyzeSubscriptionEvidence,analyzeSubscriptionScreenshot,evaluateOCRText,visualStatusLabel,identityLabel,ocrLanguages,mergeOCRPasses,imageDimensions,ocrFocusRegions,recognizeWithPasses} from '../proof.mjs';
 
 const bytes=Buffer.from('mock-png');
 function fakeOCR(text,confidence=92){return async()=>({text,confidence});}
@@ -118,4 +118,71 @@ test('aceita troca OCR entre 1/I/l apenas perto do @handle, nunca nome isolado',
 test('contradição entre duas leituras mantém resultado inconclusivo',()=>{
   const data=mergeOCRPasses({text:'@CollinsStore-t1r Inscrito',confidence:90},{text:'Inscrever-se',confidence:85});
   assert.equal(evaluateOCRText(data).status,'uncertain');
+});
+
+function fakePng(width=1920,height=1080){
+  const b=Buffer.alloc(24);
+  Buffer.from([137,80,78,71,13,10,26,10]).copy(b);
+  b.writeUInt32BE(width,16);
+  b.writeUInt32BE(height,20);
+  return b;
+}
+test('Leitura de dimensão PNG é determinística, limitada e não exige API ou biblioteca paga',()=>{
+  assert.deepEqual(imageDimensions(fakePng(1920,1080)),{width:1920,height:1080});
+  assert.equal(imageDimensions(Buffer.from('not image')),null);
+  assert.equal(imageDimensions(fakePng(20000,1080)),null);
+  const regions=ocrFocusRegions(fakePng());
+  assert.equal(regions.length,2);
+  for(const r of regions){
+    assert.ok(r.left>=0&&r.top>=0&&r.width>0&&r.height>0);
+    assert.ok(r.left+r.width<=1920&&r.top+r.height<=1080);
+  }
+});
+test('PNG de YouTube: após falhar na página inteira, OCR recorta o cabeçalho e o botão',async()=>{
+  const calls=[];
+  const worker={
+    async setParameters(params){calls.push({set:params.tessedit_pageseg_mode});},
+    async recognize(buf,options={}){
+      calls.push({rectangle:options.rectangle||null});
+      const n=calls.filter(x=>'rectangle' in x).length;
+      const text=n===1?'YouTube\nCollins Store':n===2?'@CollinsStore-t1r':'Inscrito';
+      return {data:{text,confidence:83}};
+    }
+  };
+  const result=await recognizeWithPasses(fakePng(),worker,{
+    AUTO:'3',SPARSE_TEXT:'11',SINGLE_BLOCK:'6'
+  });
+  assert.equal(result.passes,3);
+  assert.equal(evaluateOCRText(result).status,'visual_match');
+  assert.equal(calls.filter(x=>x.rectangle!==undefined).length,3);
+  const used=calls.filter(x=>'rectangle' in x);
+  assert.equal(used[0].rectangle,null);
+  assert.ok(used[1].rectangle?.width>0);
+  assert.ok(used[2].rectangle?.height>0);
+  assert.equal(calls.at(-1).set,'3');
+});
+test('OCR recortado não aprova se só reconheceu a marca, e restaura a configuração',async()=>{
+  let lastMode='';
+  const worker={
+    async setParameters({tessedit_pageseg_mode}){lastMode=tessedit_pageseg_mode;},
+    async recognize(){return {data:{text:'Collins Store',confidence:96}};}
+  };
+  const output=await recognizeWithPasses(fakePng(),worker,{
+    AUTO:'3',SPARSE_TEXT:'11',SINGLE_BLOCK:'6'
+  });
+  assert.equal(output.passes,3);
+  assert.equal(evaluateOCRText(output).status,'uncertain');
+  assert.equal(lastMode,'3');
+});
+test('Passagem OCR com erro depois de uma leitura continua sem inventar autorização',async()=>{
+  let n=0;
+  const worker={
+    async setParameters(){},
+    async recognize(){n++;if(n===2)throw Error('crop error');return {data:{text:'Collins Store',confidence:90}};}
+  };
+  const result=await recognizeWithPasses(fakePng(),worker,{
+    AUTO:'3',SPARSE_TEXT:'11',SINGLE_BLOCK:'6'
+  });
+  assert.equal(result.passes,2);
+  assert.equal(evaluateOCRText(result).status,'uncertain');
 });

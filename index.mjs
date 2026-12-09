@@ -294,7 +294,7 @@ async function retryRecentOcrFailures(){
           AND r.created_at>now()-interval '24 hours'
           AND r.created_at<now()-interval '90 seconds'
           AND r.visual_evidence->>'auto_review'='true'
-          AND COALESCE(r.visual_evidence->>'ocr_revision','')<>'sparse_v2'
+          AND COALESCE(r.visual_evidence->>'ocr_revision','')<>'focused_v3'
           AND abs(extract(epoch FROM (r.resolved_at-r.visual_checked_at)))<1
           AND NOT EXISTS (
             SELECT 1 FROM keyfree_private.requests AS current

@@ -39,36 +39,100 @@ export async function warmLocalOCR(){
   try{return await workerPromise;}
   catch(err){workerPromise=null;throw err;}
 }
-export function mergeOCRPasses(primary,secondary){
-  // Both runs read the SAME image. A contradictory subscription state stays inconclusive.
-  const items=[primary,secondary].filter(x=>x&&typeof x.text==='string');
+export function mergeOCRPasses(...passes){
+  // All runs read the SAME image. Contradictory subscription states stay inconclusive.
+  const items=passes.filter(x=>x&&typeof x.text==='string');
   return {
     text:items.map(x=>x.text).join('\n'),
     confidence:Math.max(0,...items.map(x=>Number(x.confidence)||0)),
     passes:items.length
   };
 }
+// Read dimensions without extra native dependencies. Unrecognized formats still
+// receive the legacy full-image OCR pass, not an exception.
+export function imageDimensions(bytes){
+  if(!Buffer.isBuffer(bytes))return null;
+  let width=0,height=0;
+  if(bytes.length>=24&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))){
+    width=bytes.readUInt32BE(16);height=bytes.readUInt32BE(20);
+  }else if(bytes.length>=30&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'){
+    const chunk=bytes.toString('ascii',12,16);
+    if(chunk==='VP8X'){width=bytes.readUIntLE(24,3)+1;height=bytes.readUIntLE(27,3)+1;}
+    else if(chunk==='VP8 '){width=bytes.readUInt16LE(26)&0x3fff;height=bytes.readUInt16LE(28)&0x3fff;}
+    else if(chunk==='VP8L'){
+      width=1+(((bytes[21]&0x3f)<<8)|bytes[20]);
+      height=1+(((bytes[24]&0x0f)<<10)|(bytes[23]<<2)|((bytes[22]&0xc0)>>6));
+    }
+  }else if(bytes.length>=4&&bytes[0]===0xff&&bytes[1]===0xd8){
+    for(let offset=2;offset+3<bytes.length;){
+      if(bytes[offset]!==0xff){offset++;continue;}
+      const marker=bytes[offset+1];
+      if(marker===0xff){offset++;continue;}
+      if(marker===0xd9||marker===0xda)break;
+      if(marker===0xd8||marker===0x01||(marker>=0xd0&&marker<=0xd7)){offset+=2;continue;}
+      const length=bytes.readUInt16BE(offset+2);
+      if(length<2||offset+2+length>bytes.length)break;
+      if([0xc0,0xc1,0xc2,0xc3,0xc5,0xc6,0xc7,0xc9,0xca,0xcb,0xcd,0xce,0xcf].includes(marker)&&length>=7){
+        height=bytes.readUInt16BE(offset+5);width=bytes.readUInt16BE(offset+7);
+        break;
+      }
+      offset+=2+length;
+    }
+  }
+  if(width<128||height<128||width>10000||height>10000)return null;
+  return {width,height};
+}
+export function ocrFocusRegions(bytes){
+  const dimensions=imageDimensions(bytes);
+  if(!dimensions)return [];
+  const {width:w,height:h}=dimensions;
+  const region=(x,y,w2,h2)=>({
+    left:Math.floor(w*x),top:Math.floor(h*y),
+    width:Math.max(1,Math.floor(w*w2)),height:Math.max(1,Math.floor(h*h2))
+  });
+  // Header + subscription button in standard desktop or mobile YouTube screenshots.
+  return [region(0.04,0.14,0.92,0.64),region(0.11,0.29,0.78,0.49)];
+}
+export async function recognizeWithPasses(bytes,worker,PSM){
+  const regions=ocrFocusRegions(bytes);
+  const strategies=[
+    {mode:PSM.AUTO,rectangle:null},
+    {mode:PSM.SPARSE_TEXT,rectangle:regions[0]||null},
+    ...(regions[1]?[{mode:PSM.SINGLE_BLOCK,rectangle:regions[1]}]:[])
+  ];
+  const passes=[];
+  try{
+    for(const {mode,rectangle} of strategies){
+      try{
+        await worker.setParameters({tessedit_pageseg_mode:mode});
+        const result=await worker.recognize(bytes,rectangle?{rectangle}:{});
+        passes.push({text:String(result?.data?.text||''),confidence:Number(result?.data?.confidence)||0});
+        const merged=mergeOCRPasses(...passes);
+        const state=evaluateOCRText(merged);
+        // Don't green-light based on the channel name alone. An early visual
+        // match still requires the handle and the subscription button.
+        if(state.status==='visual_match'&&merged.confidence>=65)break;
+        // A single negative pass can be mistaken: keep trying so contradictions
+        // become uncertain instead of immediately refusing a valid image.
+      }catch(err){
+        console.warn('Falha em um modo de OCR:',err?.message||String(err));
+        if(!passes.length)throw err;
+      }
+    }
+    if(!passes.length)throw Error('Nenhum modo de OCR concluiu a leitura.');
+    const all=mergeOCRPasses(...passes);
+    return {text:all.text,confidence:all.confidence,passes:all.passes};
+  }finally{
+    // One worker is shared by the queue. Never leave another user's scan in
+    // single-block mode after an exception or an early return.
+    await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO}).catch(()=>{});
+  }
+}
 export async function recognizeLocally(bytes){
   const worker=await warmLocalOCR();
   try{
-    const first=(await worker.recognize(bytes)).data;
-    const primary={text:String(first?.text||''),confidence:Number(first?.confidence)||0};
-    // A sparse-text pass picks up the small channel handle and subscribed button
-    // that AUTO misses in screenshot headers and dark-mode YouTube UI.
-    const firstResult=evaluateOCRText(primary);
-    if((firstResult.status==='visual_match'&&primary.confidence>=65)||firstResult.status==='not_subscribed'){
-      return {...primary,passes:1};
-    }
     const {PSM}=await import('tesseract.js');
-    await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
-    let sparse;
-    try{
-      const result=(await worker.recognize(bytes)).data;
-      sparse={text:String(result?.text||''),confidence:Number(result?.confidence)||0};
-    }finally{
-      await worker.setParameters({tessedit_pageseg_mode:PSM.AUTO});
-    }
-    return mergeOCRPasses(primary,sparse);
+    return await recognizeWithPasses(bytes,worker,PSM);
   }catch(err){
     workerPromise=null;
     await worker.terminate().catch(()=>{});
@@ -167,7 +231,7 @@ export async function analyzeSubscriptionEvidence({
 }={}){
   const fallback=(reason)=>({status:'unavailable',state:'unknown',
     channel_identity:'weak_or_missing',language:'indeterminado',button_text:'',
-    confidence:0,cues:[],reason,needs_manual_review:true,review_passes:0,engine:'ocr_local',ocr_revision:'sparse_v2'});
+    confidence:0,cues:[],reason,needs_manual_review:true,review_passes:0,engine:'ocr_local',ocr_revision:'focused_v3'});
   if(!Buffer.isBuffer(bytes)||!bytes.length||bytes.length>MAX_IMAGE_BYTES||!MIME_TYPES.has(mimeType))
     return fallback('Imagem vazia, grande ou incompatível.');
   try{
@@ -175,7 +239,7 @@ export async function analyzeSubscriptionEvidence({
     if(!recognized||typeof recognized.text!=='string'||!recognized.text.trim())
       return fallback('Não consegui ler texto no print.');
     const result=evaluateOCRText(recognized);
-    return {...result,review_passes:Math.max(1,Math.min(2,Number(recognized.passes)||1)),ocr_revision:'sparse_v2'};
+    return {...result,review_passes:Math.max(1,Math.min(3,Number(recognized.passes)||1)),ocr_revision:'focused_v3'};
   }catch(err){
     console.warn('Falha no OCR local:',err?.message||String(err));
     return fallback('OCR indisponível ou sobrecarregado. Reenvie o print após a recuperação do serviço.');
