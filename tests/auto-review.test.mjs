@@ -79,3 +79,11 @@ test('o novo motor reanalisa uma única vez prints recusados pela versão anteri
   assert.ok(code.includes("AND NOT EXISTS ("));
   assert.ok(code.includes("current.status IN ('pending','approved')"));
 });
+
+test('retomar somente o print mais recente por usuário evita violar índice único pending',async()=>{
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes('newer.discord_user=r.discord_user AND newer.bucket=r.bucket'));
+  assert.ok(source.includes('(newer.created_at,newer.id)>(r.created_at,r.id)'));
+  assert.ok(source.includes("ON CONFLICT (discord_user) WHERE status='pending'"));
+  assert.ok(source.includes("current.status IN ('pending','approved')"));
+});
