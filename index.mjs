@@ -191,12 +191,23 @@ async function deliver(userId){
   if(result.kind==='empty')return 'O estoque de External FiveM está vazio.';
   if(result.kind==='cooldown')return 'Você poderá gerar outra key '+timeTag(result.nextAt)+'.';
   if(result.kind==='active_other')return 'Você já tem uma key ativa de outro produto. Aguarde o vencimento e o intervalo de liberação.';
-  if(result.kind==='existing')return 'Você já possui uma key ativa. Confira sua DM anterior; nenhuma nova key foi gerada.';
+  if(result.kind==='existing')return 'Você já possui uma key ativada, válida até '+timeTag(result.expiresAt)+'. Confira a DM anterior.';
+  if(result.kind==='pending_activation')return 'Sua key já foi entregue e está aguardando ativação. A validade de 1 hora ainda NÃO começou. Confira a DM anterior.';
   if(result.bucket!==BUCKET)throw Error('A key não é External FiveM.');
   try{
     const user=await client.users.fetch(userId);
-    const ttl=Math.max(1_000,Math.min(KEY_DM_MAX_TTL_MS,new Date(result.expiresAt).getTime()-Date.now()));
-    await sendTemporaryDM(user,'**Sua Key Free External (FiveM)**\nKey: '+result.key+'\nValidade: até <t:'+Math.floor(new Date(result.expiresAt).getTime()/1000)+':F>.\nA próxima key ficará disponível 2 horas após a geração.',ttl);
+    // Keep the key DM until actual activation + one hour. Never delete it
+    // just because 60 minutes passed after delivery.
+    const dm=await user.send('**Sua Key Free External (FiveM)**\nKey: '+result.key+
+      '\n**Aguardando ativação.** A validade de 1 hora começa quando você cadastrar a key no sistema FiveM.'+
+      '\nA próxima geração respeita o intervalo de 2 horas após a entrega.');
+    try{
+      const recorded=await pool.query(`UPDATE keyfree_private.claims
+        SET key_dm_message_id=$1,key_dm_channel_id=$2,key_dm_delete_after=NULL
+        WHERE discord_user=$3 AND license_id=$4 RETURNING discord_user`,
+        [dm.id,dm.channelId,userId,result.licenseId]);
+      if(recorded.rowCount!==1)throw Error('Não foi possível acompanhar o vencimento da key.');
+    }catch(err){await dm.delete().catch(()=>{});throw err;}
     return 'Sua Key Free External foi enviada por DM!';
   }catch{
     return 'Sua key ficou reservada, mas a DM falhou. Ative suas mensagens privadas e procure a equipe.';
@@ -454,6 +465,39 @@ async function sendTemporaryDM(user,payload,delayMs=PROOF_REPLY_TTL_MS){
   scheduleTemporaryReplyDeletion(sent,delayMs);
   return sent;
 }
+let keyDMWorkerBusy=false;
+async function cleanupExpiredKeyDMs(){
+  if(keyDMWorkerBusy)return;
+  keyDMWorkerBusy=true;
+  try{
+    const result=await pool.query(`SELECT c.discord_user,c.key_dm_message_id,c.key_dm_channel_id
+      FROM keyfree_private.claims c
+      JOIN collins_private.licenses l ON l.id=c.license_id
+      WHERE c.key_dm_message_id IS NOT NULL
+        AND (c.key_dm_delete_after<=now() OR l.revoked_at IS NOT NULL)
+      ORDER BY c.key_dm_delete_after NULLS LAST LIMIT 100`);
+    for(const r of result.rows){
+      let done=false;
+      try{
+        const user=await client.users.fetch(r.discord_user);
+        const channel=await user.createDM();
+        if(r.key_dm_channel_id&&r.key_dm_channel_id!==channel.id)
+          throw Error('Canal de DM não corresponde.');
+        const msg=await channel.messages.fetch(r.key_dm_message_id);
+        await msg.delete();
+        done=true;
+      }catch(err){
+        if(err?.code===10008)done=true;
+        else console.warn('Não foi possível remover DM da key vencida:',err?.code||err?.message||String(err));
+      }
+      if(done)await pool.query(`UPDATE keyfree_private.claims
+        SET key_dm_message_id=NULL,key_dm_channel_id=NULL,key_dm_delete_after=NULL
+        WHERE discord_user=$1 AND key_dm_message_id=$2`,
+        [r.discord_user,r.key_dm_message_id]);
+    }
+  }finally{keyDMWorkerBusy=false;}
+}
+
 let cleanupBusy=false;
 async function cleanupOldBotMessages({onlyProof=false,deep=false}={}){
   if(cleanupBusy)return;
@@ -620,6 +664,8 @@ client.once('ready',()=>{
     await restoreApprovedRolesAfterRestart().catch(e=>console.warn('Falha ao recuperar cargos aprovados na inicialização:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
     await cleanupOldBotMessages({deep:true}).catch(e=>console.warn('Falha ao limpar mensagens antigas:',e.message));
+    await cleanupExpiredKeyDMs().catch(e=>console.warn('Limpeza de DM de key:',e.message));
+    setInterval(()=>void cleanupExpiredKeyDMs().catch(e=>console.warn('Limpeza de DM de key:',e.message)),30_000).unref();
     // Reinícios do Render perdem timeouts antigos. A limpeza recorrente recupera
     // avisos que ficaram para trás e não depende do evento messageCreate.
     setInterval(()=>void cleanupOldBotMessages({onlyProof:true}).catch(e=>console.warn('Limpeza de #liberar-acesso:',e.message)),5_000).unref();
