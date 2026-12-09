@@ -1,4 +1,4 @@
-(()=>{'use strict';let mode='login',scope='';const $=id=>document.getElementById(id);const labels={roblox_remote:'Remote / Roblox',freefire:'Free Fire',fivem_internal:'FiveM Internal',fivem_external:'FiveM External'};
+(()=>{'use strict';let mode='login',scope='';const $=id=>document.getElementById(id);const labels={roblox_remote:'Remote / Roblox',freefire:'Free Fire',fivem_internal:'Internal FiveM',fivem_external:'External FiveM'};
 function flip(next){mode=next;$('loginTab').classList.toggle('active',mode==='login');$('registerTab').classList.toggle('active',mode==='register');$('keyWrap').classList.toggle('hidden',mode==='login');$('key').required=mode==='register';$('submit').textContent=mode==='login'?'Entrar':'Cadastrar e ativar key';$('password').autocomplete=mode==='login'?'current-password':'new-password';$('message').textContent='';}
 $('loginTab').onclick=()=>flip('login');$('registerTab').onclick=()=>flip('register');
 fetch('/api/site').then(r=>r.json()).then(d=>{scope=d.scope;$('heading').textContent='COLLINS '+(labels[scope]||'Licenças');$('subtitle').textContent='Login exclusivo para '+(labels[scope]||scope)+'.';}).catch(()=>{});

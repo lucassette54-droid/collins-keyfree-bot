@@ -132,9 +132,12 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    if(req.method==='POST'&&pathname==='/api/admin/session'){
     throttle(req,7);checkAdminConfig();const b=await body(req);
     if(!secureEqual(b.token,process.env.ADMIN_TOKEN))throw new Failure(401,'INVALID_ADMIN_TOKEN','Token incorreto.');
-    const signed=token({product:'roblox_remote',admin:true,exp:Date.now()+8*60*60*1000},process.env.ADMIN_SESSION_SECRET);
+    // Remember the login with a signed HttpOnly cookie, never persist the raw admin token in JS storage.
+    const remember=b.remember===true;
+    const maxAge=remember?30*24*60*60:8*60*60;
+    const signed=token({product:'roblox_remote',admin:true,exp:Date.now()+maxAge*1000},process.env.ADMIN_SESSION_SECRET);
     const secure=(process.env.NODE_ENV==='production'||req.headers['x-forwarded-proto']==='https')?'; Secure':'';
-    return send(res,200,{ok:true}, {'Set-Cookie':`collins_admin=${signed}; HttpOnly; Path=/; SameSite=Strict; Max-Age=28800${secure}`});
+    return send(res,200,{ok:true,remembered:remember}, {'Set-Cookie':`collins_admin=${signed}; HttpOnly; Path=/; SameSite=Strict; Max-Age=${maxAge}${secure}`});
    }
    if(req.method==='POST'&&pathname==='/api/admin/logout')return send(res,200,{ok:true},{'Set-Cookie':'collins_admin=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0'});
    requireAdmin(req);
