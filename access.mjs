@@ -18,4 +18,4 @@ export async function hasApprovedProof(pool,userId,bucket='external_fivem'){
   );
   return result.rowCount>0;
 }
-export const VERIFICATION_REQUIRED_MESSAGE='⛔ ACESSO NEGADO: seu print ainda não foi aprovado pela equipe. Envie o comprovante em #liberar-acesso e aguarde a aprovação. Ter um cargo não substitui a verificação.';
+export const VERIFICATION_REQUIRED_MESSAGE='⛔ ACESSO NEGADO: seu comprovante ainda não foi aceito. Envie uma imagem nítida em #liberar-acesso e aguarde a análise automática. Ter um cargo não substitui a verificação.';
