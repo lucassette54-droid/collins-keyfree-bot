@@ -166,7 +166,7 @@ test('removido /resgatar sem alterar a exigência de acesso às keys',async()=>{
 test('todas as mensagens públicas do bot, incluindo aviso de já aprovado, expiram em 15 segundos',async()=>{
   const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
   assert.ok(code.includes("const reply=payload=>temporaryProofReply(message,payload);"));
-  assert.ok(code.includes("return reply({content:'✅ Sua verificação já foi aprovada."));
+  assert.ok(code.includes('if(existingAccess.approved)return reply({content:approvedAccessReply(existingAccess)});'));
   assert.ok(code.includes("client.on('messageCreate',message=>{"));
   assert.ok(code.includes("message.author?.id===client.user?.id&&message.guildId"));
   assert.ok(code.includes("scheduleTemporaryReplyDeletion(message);"));
