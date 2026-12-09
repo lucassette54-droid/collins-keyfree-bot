@@ -26,6 +26,9 @@ CREATE TABLE IF NOT EXISTS keyfree_private.requests (
   proof_hash text NOT NULL UNIQUE CHECK (proof_hash ~ '^[0-9a-f]{64}$'),
   status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','consumed')),
   bucket text NOT NULL DEFAULT 'external_fivem' CHECK(bucket IN ('external_fivem','external_ff','internal_fivem')),
+  visual_check text NOT NULL DEFAULT 'unavailable' CHECK(visual_check IN ('visual_match','not_subscribed','uncertain','unavailable')),
+  visual_checked_at timestamptz,
+  visual_evidence jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   resolved_at timestamptz
 );
@@ -44,6 +47,24 @@ BEGIN
       CHECK(bucket IN ('external_fivem','external_ff','internal_fivem'));
   END IF;
 END $$;
+
+ALTER TABLE keyfree_private.requests
+  ADD COLUMN IF NOT EXISTS visual_check text NOT NULL DEFAULT 'unavailable';
+ALTER TABLE keyfree_private.requests
+  ADD COLUMN IF NOT EXISTS visual_checked_at timestamptz;
+ALTER TABLE keyfree_private.requests
+  ADD COLUMN IF NOT EXISTS visual_evidence jsonb NOT NULL DEFAULT '{}'::jsonb;
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid='keyfree_private.requests'::regclass AND conname='requests_visual_check_check'
+  ) THEN
+    ALTER TABLE keyfree_private.requests
+      ADD CONSTRAINT requests_visual_check_check
+      CHECK (visual_check IN ('visual_match','not_subscribed','uncertain','unavailable'));
+  END IF;
+END $;
 
 CREATE UNIQUE INDEX IF NOT EXISTS keyfree_one_pending
   ON keyfree_private.requests(discord_user) WHERE status='pending';
