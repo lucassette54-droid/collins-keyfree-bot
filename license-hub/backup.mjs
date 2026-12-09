@@ -100,15 +100,3 @@ export async function restoreBackup(pool,snapshot){
  }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
  finally{client.release();}
 }
-+values.length;}).join(',')+')');
-    await client.query('INSERT INTO '+S+'.'+table+'('+columns.join(',')+') VALUES '+tuples.join(','),values);
-   }
-   await client.query("SELECT setval(pg_get_serial_sequence('"+S+'.'+table+"','id'),GREATEST(COALESCE((SELECT MAX(id) FROM "+S+'.'+table+"),0),1),(SELECT COUNT(*)>0 FROM "+S+'.'+table+"))");
-   const check=await client.query('SELECT COUNT(*)::bigint AS n FROM '+S+'.'+table);
-   if(BigInt(check.rows[0].n)!==BigInt(rows.length))throw Error('RESTORE_COUNT_MISMATCH');
-  }
-  await client.query('COMMIT');
-  return counts;
- }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
- finally{client.release();}
-}
