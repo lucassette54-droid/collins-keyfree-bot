@@ -30,7 +30,7 @@ export function cipherTools(secret) {
 }
 export async function addStock(pool,keys,cipher) {
   const db=await pool.connect();
-  const result={added:0,unknown:0,unavailable:0,assigned:0,alreadyStocked:0};
+  const result={added:0,unknown:0,revoked:0,incompatible:0,incompatibleFivem:0,incompatibleFreefire:0,incompatibleOther:0,assigned:0,alreadyStocked:0};
   try {
     await db.query('BEGIN');
     for(const key of keys){
@@ -39,7 +39,14 @@ export async function addStock(pool,keys,cipher) {
         FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l`,[keyHash(key)]);
       if(!r.rowCount){result.unknown++;continue;}
       const license=r.rows[0];
-      if(license.product!=='external'||license.revoked_at){result.unavailable++;continue;}
+      if(license.revoked_at){result.revoked++;continue;}
+      if(license.product!=='external'){
+        result.incompatible++;
+        if(license.product==='fivem')result.incompatibleFivem++;
+        else if(license.product==='freefire')result.incompatibleFreefire++;
+        else result.incompatibleOther++;
+        continue;
+      }
       if(license.assigned){result.assigned++;continue;}
       const inserted=await db.query('INSERT INTO keyfree_private.stock(license_id,cipher) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING license_id',[license.id,cipher.seal(key)]);
       if(inserted.rowCount)result.added++;else result.alreadyStocked++;
