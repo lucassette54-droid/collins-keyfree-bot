@@ -123,9 +123,9 @@ test('Both FiveM product labels are consistent in admin and login views',async()
  const client=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
  for(const s of [html,admin,client]){
   assert.ok(s.includes('Internal FiveM'),'Internal label missing');
-  assert.ok(s.includes('External FiveM'),'External label missing');
+  assert.ok(s.includes('FiveM External Free'),'FiveM Free label missing');
   assert.ok(!s.includes('FiveM Internal'),'old Internal label still present');
-  assert.ok(!s.includes('FiveM External'),'old External label still present');
+  assert.ok(!s.includes('External FiveM'),'obsolete External label still present');
  }
 });
 
