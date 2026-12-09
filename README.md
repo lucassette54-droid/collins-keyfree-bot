@@ -1,47 +1,60 @@
-# Collins Key Free • Discord
+# Collins Key Free • External FiveM
 
-Bot de distribuição de keys com estoque cifrado, validação de licenças no Postgres, comprovante de inscrição revisado manualmente e entrega automática por DM após aprovação.
+Bot Discord para **Key Free External (FiveM)**, com acesso ao download por cargo e distribuição de keys por DM.
 
-## Três categorias independentes
+## Painel no Discord
 
-| Aba no bot | Identificação na tabela `collins_private.licenses` |
-| --- | --- |
-| **External FiveM** | `product='external'` ou `product='fivem'` com `label` começando por `EXTERNAL FIVEM` |
-| **External FF** | `product='freefire'` |
-| **Internal FiveM** | `product='fivem'` sem a marcação `EXTERNAL FIVEM` |
+Canal de geração: #gerar-key-free-external (ID 1569115456944738546).  
+Cargo de acesso: ID 1580111447965569024.  
+O canal #download deve estar **na mesma categoria** do canal de geração, com o nome exato download.
 
-A classificação é feita consultando **product + label da licença cadastrada**, nunca confiando apenas no tipo informado pelo usuário. Não reativa keys revogadas nem altera o produto da licença. A marcação de categoria deve ser conferida na origem quando novos tipos de keys forem criados.
+Texto exibido no painel:
 
-### Comandos
+> **GERAR KEY FREE EXTERNAL | FIVEM**
+>
+> Basta clicar em **Gerar Key Free External** para receber sua key.
+>
+> A key tem validade de **1 hora**. Você poderá gerar outra **2 horas após a geração da anterior**.
+>
+> **Exemplo:** se gerar uma key às 14h, ela vencerá às 15h. A próxima estará disponível às 16h. Ou seja, depois que sua key vencer, faltará mais **1 hora** para gerar outra.
 
-- `/stock` em DM com o bot, somente proprietário. Envie o TXT ou cole as keys em `keys`. **O bot separa cada key automaticamente**, mesmo quando o arquivo mistura categorias. Opcionalmente selecione `tipo` para aceitar somente as keys daquela aba. O retorno mostra quanto entrou em cada uma.
-- `/estoque`, somente proprietário. Exibe as três abas clicáveis: **External FiveM**, **External FF** e **Internal FiveM**, com disponíveis e entregues. Keys não são mostradas no painel.
-- `/key tipo:<categoria> print:<imagem>`, no canal configurado. O cliente escolhe a categoria e manda print (PNG/JPG/WebP até 5 MB).
-- `/pendentes`, somente proprietário. Lista ID, categoria, Discord ID e referência do comprovante para revisão.
-- `/revisar id:<id> decisao:<Aprovar|Recusar>`, somente proprietário. Aprovação tenta entregar por DM **somente do estoque da categoria solicitada**.
-- `/resgatar`: recuperar uma key ainda válida ou tentar receber uma key aprovada quando a DM foi bloqueada.
-- `/painel`, somente proprietário. Publica instruções e opções de pedido.
+Há **um único botão**: Gerar Key Free External. Os botões External FF e Internal FiveM foram retirados do painel. O banco mantém suas licenças dos outros produtos intactas, mas o bot só importa e entrega External FiveM.
 
-O painel de geração tem três botões de escolha de categoria. Cada botão orienta o usuário para o comando `/key`; a distribuição é autorizada pelo pedido revisado, não pelo clique no botão.
+## Liberação do cargo e dos canais
 
-**Importante:** enquanto uma key estiver ativa, o sistema mantém um único resgate por usuário e o intervalo de duas horas após o vencimento, **independente da categoria**. Isso evita que uma pessoa receba simultaneamente keys de outras abas. Uma key de outra categoria não será enviada como substituta.
+1. No canal público **#liberar-acesso**, o membro executa /liberar print:<imagem> com o comprovante de inscrição no canal Collins Store.
+2. O bot registra o pedido como pendente. Um print sozinho **não comprova a inscrição real**, por isso a análise é manual.
+3. O proprietário usa /pendentes para ver pedidos e /revisar id:<id> decisao:Aprovar para conceder o cargo de ID 1580111447965569024. Recusar não concede cargo.
+4. Ao aprovar, o cargo libera acesso a **#download** e **#gerar-key-free-external**. A aprovação não consome key.
+5. No canal de geração, o membro usa o botão Gerar Key Free External ou o comando /key. O bot verifica o cargo e tenta enviar uma key External FiveM por DM.
+6. Se a DM estiver bloqueada, a key permanece reservada e poderá ser reenviada com /resgatar.
 
-## Banco e migração
+Ao iniciar, o bot tenta configurar as permissões para ambos os canais: nega **Ver Canal** a @everyone e permite **Ver Canal** ao cargo de acesso. Mantém permissões explícitas para o próprio bot. O bot precisa de **Gerenciar Canais** para configurar; se não conseguir, o dono pode usar /configurar-acesso depois de ajustar as permissões. O canal #download é identificado exclusivamente dentro da **mesma categoria** do canal de geração. Se estiver em outro lugar, a configuração será interrompida com aviso em vez de modificar o canal errado.
 
-Usa o mesmo Postgres que o serviço de licenças. Execute a migração de categoria em `schema.sql` (ou use a migração correspondente do Supabase): ela adiciona `keyfree_private.requests.bucket` com três valores permitidos. A tabela de licenças não é alterada. Configure o acesso do usuário do bot aos esquemas privados `keyfree_private` e `collins_private`.
+Para atribuir o cargo após a análise, o bot precisa de **Gerenciar Cargos** e seu cargo deve estar acima de 1580111447965569024 na hierarquia do servidor Discord.
 
-**Importação:** as keys precisam existir antes em `collins_private.licenses`, ser válidas e estar desvinculadas. Copiar uma key ao bot não cria licença nova, e cada licença só entra uma vez no estoque. Por exemplo, licenças com a marcação `EXTERNAL FIVEM NAO APAGAR` são direcionadas para External FiveM, apesar de o produto base estar registrado como `fivem`.
+## Validade e reinicialização
 
-## Implantação
+Cada key nova vence 1 hora após a geração. O próximo resgate ocorre **2 horas após a geração anterior**, ou seja, 1 hora após o vencimento normal. O prazo é controlado no banco de dados e **não** é reiniciado por cada clique. Se a key ainda estiver válida, clicar novamente tenta reenviar a mesma key. Keys emitidas antes desta atualização podem manter o prazo de liberação originalmente gravado.
 
-1. Conecte o repositório a um Web Service ou worker Node 22 no Render; `npm ci --ignore-scripts` como build, `npm start` como start. Confirme o serviço correto antes de publicar.
-2. Configure **diretamente no Render**, nunca no GitHub: `DISCORD_TOKEN`, `DATABASE_URL`, `STOCK_ENCRYPTION_KEY`. A chave de estoque é de 32 bytes em base64 e não deve ser alterada depois de importar keys.
-3. Convide o bot com `bot` e `applications.commands`. Autorize enviar mensagens, incorporar links e consultar histórico no canal do painel.
-4. Teste `/stock` e `/estoque` com keys de teste de cada categoria. Depois verifique `/key`, `/pendentes`, `/revisar` e a DM. Use `npm test` para executar testes unitários.
-5. Tokens expostos devem ser rotacionados no Discord Developer Portal. Não publique prints de keys nem credenciais.
+## Comandos
 
-Um print não demonstra de forma confiável que alguém está realmente inscrito no YouTube. Por isso o fluxo deixa a decisão para um moderador. Incentivar inscrições em troca de recompensas pode contrariar as políticas do YouTube; avalie esse risco antes de usar a promoção.
+- **/liberar print:** recebe o comprovante, apenas no servidor Collins Store.
+- **/key:** gera uma External FiveM, após liberação de cargo, no canal de geração.
+- **/resgatar:** tenta reenviar uma key ativa pelo privado.
+- **/stock:** apenas proprietário, em DM com o bot. Colar keys ou enviar TXT. Só importa licenças External FiveM válidas. As demais são rejeitadas sem alteração.
+- **/estoque:** mostra apenas o saldo External FiveM.
+- **/pendentes:** lista os comprovantes pendentes.
+- **/revisar:** aprova/recusa e atribui cargo ao aprovar.
+- **/painel:** republica ou atualiza o painel de um botão.
+- **/configurar-acesso:** ajusta as permissões dos canais de geração e download para o cargo.
 
-## Notas de segurança
+## Banco de dados e implantação
 
-Estoque criptografado com AES-GCM, consultas parametrizadas, autorização por ID de proprietário e respostas privadas no Discord. Não exponha keys nos canais públicos. Se uma DM falhar, o resgate fica reservado e pode ser recuperado pelo próprio usuário.
+Usa os schemas privados collins_private e keyfree_private no Postgres. O arquivo schema.sql é idempotente para bases novas e existentes e preserva as licenças, registros e keys já existentes. As keys inseridas por /stock precisam corresponder a licenças previamente cadastradas. External FiveM inclui licenças product='external' e licenças product='fivem' com label começando por EXTERNAL FIVEM.
+
+Configure no servidor Render, nunca no GitHub: DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY. Não troque a chave criptográfica do estoque após a importação. Rodar em Node.js 22 com npm ci --ignore-scripts e npm start. O projeto tem testes npm test e validação sintática no GitHub Actions.
+
+**Importante:** alterar o código no GitHub não garante que o serviço Discord em execução foi atualizado. Verifique a implantação no provedor que hospeda o bot. O Google Drive contém backup anterior, não sincronização automática desta atualização.
+
+Nunca envie tokens, senhas ou keys ao suporte em chats públicos. Recompensas por inscrição em canal podem violar políticas do YouTube; a moderação deve levar isso em conta.
