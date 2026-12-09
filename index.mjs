@@ -445,7 +445,6 @@ async function originalMessageForRequest(request,channel){
 // Replies to normal Discord messages cannot be ephemeral.
 // Delete only the bot's replies; the original screenshot and its reaction remain.
 const PROOF_REPLY_TTL_MS=BOT_NOTICE_TTL_MS;
-const KEY_DM_MAX_TTL_MS=60*60_000;
 const scheduledReplyIds=new Set();
 function scheduleTemporaryReplyDeletion(sent,delayMs=PROOF_REPLY_TTL_MS){
   if(!sent?.id||typeof sent.delete!=='function'||scheduledReplyIds.has(sent.id))return;
