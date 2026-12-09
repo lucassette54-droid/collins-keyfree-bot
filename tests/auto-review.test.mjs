@@ -53,7 +53,8 @@ test('bot revisa prints existentes e novos e nunca concede key diretamente no OC
   assert.ok(source.includes('analyzeWithDeadline(proof,mimeType)'));
   assert.ok(source.includes('setTimeout(()=>reject(Error(\'OCR_TIMEOUT\')),90000)'));
   assert.ok(source.includes("r.status==='approved'?'✅ Liberado'"));
-  assert.ok(source.includes("status IN ('pending','rejected')"));
+  const manual=await readFile(new URL('../manual-verification.mjs',import.meta.url),'utf8');
+  assert.ok(manual.includes("status IN ('pending','rejected')"));
   assert.ok(!source.includes('await deliver(userId)')||source.includes('async function deliver(userId'));
 });
 
