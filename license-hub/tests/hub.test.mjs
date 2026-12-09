@@ -5,7 +5,7 @@ import {createHandler,issueKeys,adminAction} from '../server.mjs';
 const secret='af'.repeat(32),auth='this-is-an-independent-auth-secret-for-tests-only';
 const user={username:'test_user',password:'long-password-123',device:'deadbeef'.repeat(8),key:'COLL-'+'A'.repeat(32)};
 function mock(queries){const statements=[];const q=async(sql,args=[])=>{statements.push({sql,args});return queries(sql,args);};return {statements,connect:async()=>({query:q,release(){}}),query:q};}
-test('four products are distinct and new keys validate format',()=>{assert.equal(new Set(products).size,4);assert.ok(normalizeKey(newKey()));assert.equal(normalizeKey('COLL-REUSED_EXTERNAL'),null)});
+test('six products are distinct and new keys validate format',()=>{assert.equal(new Set(products).size,6);assert.ok(normalizeKey(newKey()));assert.equal(normalizeKey('COLL-REUSED_EXTERNAL'),null)});
 test('scrypt hash and AES GCM roundtrip without exposing password or keys in source',()=>{const p=digestPassword('secret-password-99');assert.ok(verifyPassword('secret-password-99',p));assert.ok(!verifyPassword('wrong-password',p));const e=encrypt(user.key,secret);assert.equal(decrypt(e,secret),user.key);assert.ok(!e.includes(user.key));});
 test('a signed token is scoped to a game and expires',()=>{const t=token({product:'fivem_internal',exp:Date.now()+100000},auth);assert.equal(checkToken(t,auth).product,'fivem_internal');assert.equal(checkToken(t+'h',auth),null);assert.equal(checkToken(token({product:'freefire',exp:Date.now()-1},auth),auth),null);});
 test('Internal registration checks product in SQL, refuses missing key from Internal even if it exists in External',async()=>{const db=mock(async(sql)=>{if(sql.startsWith('SELECT id,revoked_at'))return {rowCount:0,rows:[]};return {rowCount:0,rows:[]};});await assert.rejects(register(db,'fivem_internal',user,auth),e=>e.code==='KEY_UNAVAILABLE');assert.equal(db.statements.find(x=>x.sql.includes('key_hash=$2')).args[0],'fivem_internal');assert.equal(db.statements.at(-1).sql,'ROLLBACK');});
@@ -19,3 +19,19 @@ test('redesigned admin HTML has functional sections without embedded keys or sec
 test('SQL has one key hash globally and account separation by product',async()=>{const sql=await readFile(new URL('../sql/001_hub.sql',import.meta.url),'utf8');assert.ok(sql.includes('key_hash text NOT NULL UNIQUE'));assert.ok(sql.includes('UNIQUE(product,username)'));assert.ok(sql.includes('REVOKE ALL ON SCHEMA'));});
 
 test('competing HWID change does not get a valid login token',async()=>{const pass=digestPassword(user.password);const db=mock(async sql=>sql.startsWith('SELECT a.id')?{rowCount:1,rows:[{id:5,password_hash:pass,hwid_hash:null,key_id:12,revoked_at:null,expires_at:'2099-01-01T00:00:00Z'}]}:sql.startsWith('UPDATE collins_hub_private.accounts')?{rowCount:1,rows:[{hwid_hash:'another-device'}]}:{rowCount:1,rows:[]});await assert.rejects(login(db,'fivem_internal',user,auth),e=>e.code==='hwid_mismatch');});
+
+test('paid FiveM and external Free Fire cannot reuse the other products keys',async()=>{
+ const db=mock(async sql=>sql.startsWith('SELECT id,revoked_at')?{rowCount:0,rows:[]}:{rowCount:0,rows:[]});
+ await assert.rejects(register(db,'fivem_paid',user,auth),e=>e.code==='KEY_UNAVAILABLE');
+ assert.equal(db.statements.find(x=>x.sql.includes('key_hash=$2')).args[0],'fivem_paid');
+ await assert.rejects(register(db,'freefire_external',user,auth),e=>e.code==='KEY_UNAVAILABLE');
+ assert.equal(db.statements.filter(x=>x.sql.includes('key_hash=$2')).at(-1).args[0],'freefire_external');
+});
+test('SQL retains original data and extends both product check constraints',async()=>{
+ const sql=await readFile(new URL('../sql/001_hub.sql',import.meta.url),'utf8');
+ assert.ok(sql.includes("'fivem_paid'"));
+ assert.ok(sql.includes("'freefire_external'"));
+ assert.ok(sql.includes('DROP CONSTRAINT IF EXISTS keys_product_check'));
+ assert.ok(sql.includes('DROP CONSTRAINT IF EXISTS accounts_product_check'));
+ assert.doesNotMatch(sql,/DROP TABLE|TRUNCATE/i);
+});

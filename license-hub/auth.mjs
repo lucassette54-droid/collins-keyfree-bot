@@ -36,4 +36,14 @@ export async function login(pool,product,input,signingSecret){
  await pool.query(`UPDATE ${S}.keys SET last_login_at=now() WHERE id=$1`,[r.key_id]);
  return {ok:true,product,username:u.username,expiresAt,lifetime:false,accessToken:token({aid:r.id,kid:r.key_id,product,exp:Math.min(Date.now()+15*60_000,new Date(expiresAt).getTime())},signingSecret)};
 }
+export async function requestDeviceReset(pool,product,input){
+ let u;try{u=validateIdentity(input,false);}catch{throw new Failure(400,'INVALID_IDENTITY','Dados de login ou dispositivo inválidos.');}
+ const q=await pool.query('SELECT a.id,a.password_hash,a.hwid_hash,k.revoked_at,k.expires_at FROM '+S+'.accounts a JOIN '+S+'.keys k ON k.id=a.key_id AND k.product=a.product WHERE a.product=$1 AND a.username=$2 LIMIT 1',[product,u.username]);
+ if(!q.rowCount||!verifyPassword(u.password,q.rows[0].password_hash))throw new Failure(401,'INVALID_CREDENTIALS','Usuário ou senha inválidos.');
+ const row=q.rows[0];
+ if(row.revoked_at||!row.expires_at||new Date(row.expires_at).getTime()<=Date.now())throw new Failure(403,'LICENSE_INACTIVE','Licença bloqueada ou vencida.');
+ if(row.hwid_hash&&row.hwid_hash!==u.hwidHash)
+  await pool.query("INSERT INTO "+S+".reset_requests(account_id,state) VALUES($1,'pending') ON CONFLICT DO NOTHING",[row.id]);
+ return {ok:true};
+}
 export async function validateSession(pool,product,bearer,secret){const data=checkToken(bearer,secret);if(!data||data.product!==product)throw new Failure(401,'INVALID_SESSION');const db=await pool.query(`SELECT id,expires_at,revoked_at FROM ${S}.keys WHERE id=$1 AND product=$2`,[data.kid,product]);if(!db.rowCount||db.rows[0].revoked_at||new Date(db.rows[0].expires_at).getTime()<=Date.now())throw new Failure(403,'EXPIRED');return {ok:true,product,expiresAt:db.rows[0].expires_at};}

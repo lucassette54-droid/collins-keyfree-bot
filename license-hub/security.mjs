@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-export const products=['roblox_remote','freefire','fivem_internal','fivem_external'];
+export const products=['roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid'];
 export const validProduct=x=>products.includes(x);
 export const sha=x=>crypto.createHash('sha256').update(String(x)).digest('hex');
 export function normalizeKey(s){ const v=String(s||'').trim().toUpperCase();return /^COLL-[A-F0-9]{24,32}$/.test(v)?v:null; }

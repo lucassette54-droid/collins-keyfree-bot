@@ -1,5 +1,5 @@
-# Render Blueprint for FIVE SEPARATE SERVICES.
-# Requires connecting private GitHub repository to Render first.
+# Seven web services: admin plus six independent product license scopes.
+# Internal database URLs are linked securely by Render Blueprint.
 services:
   - type: web
     name: collins-licenses-admin
@@ -137,3 +137,53 @@ services:
         sync: false
       - key: AUTH_SECRET
         sync: false
+
+  - type: web
+    name: collins-licenses-fivem-paid
+    runtime: node
+    plan: free
+    region: ohio
+    repo: https://github.com/lucassette54-droid/collins-keyfree-bot
+    branch: main
+    rootDir: license-hub
+    buildCommand: npm ci --ignore-scripts
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: PRODUCT_SCOPE
+        value: fivem_paid
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: collins-license-hub-db
+          property: connectionString
+      - key: DB_SSL
+        value: disable
+      - key: AUTH_SECRET
+        generateValue: true
+
+  - type: web
+    name: collins-licenses-freefire-external
+    runtime: node
+    plan: free
+    region: ohio
+    repo: https://github.com/lucassette54-droid/collins-keyfree-bot
+    branch: main
+    rootDir: license-hub
+    buildCommand: npm ci --ignore-scripts
+    startCommand: npm start
+    autoDeploy: true
+    envVars:
+      - key: PRODUCT_SCOPE
+        value: freefire_external
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: collins-license-hub-db
+          property: connectionString
+      - key: DB_SSL
+        value: disable
+      - key: AUTH_SECRET
+        generateValue: true

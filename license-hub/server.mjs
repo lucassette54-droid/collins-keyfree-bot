@@ -2,7 +2,7 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
-import {register,login,validateSession,Failure} from './auth.mjs';
+import {register,login,validateSession,requestDeviceReset,Failure} from './auth.mjs';
 import {bootstrapSchema} from './schema-init.mjs';
 import {collectBackup,encryptBackup,decryptBackup,restoreBackup} from './backup.mjs';
 import {validProduct,products,newKey,sha,encrypt,decrypt,secureEqual,token,checkToken,digestPassword} from './security.mjs';
@@ -124,10 +124,31 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    if(scope!=='admin'){
     if(!validProduct(scope))throw new Failure(503,'PRODUCT_NOT_CONFIGURED');
     if(req.method==='POST'&&['/v1/login','/v1/register'].includes(pathname)){
-     throttle(req,pathname==='/v1/register'?7:15);const b=await body(req);const out=pathname==='/v1/register'?await register(pool,scope,b,authSecret):await login(pool,scope,b,authSecret);return send(res,pathname==='/v1/register'?201:200,out);
-    }
-    if(req.method==='POST'&&pathname==='/v1/validate'){throttle(req,30);const b=await body(req);return send(res,200,await validateSession(pool,scope,b.accessToken,authSecret));}
-    throw new Failure(404,'NOT_FOUND');
+      throttle(req,pathname==='/v1/register'?7:15);const b=await body(req);
+      // The service's PRODUCT_SCOPE, not the supplied product, controls licensing.
+      if(pathname==='/v1/register'){
+       await register(pool,scope,b,authSecret);
+       // Desktop clients expect the exact body {"ok":true}.
+       return send(res,201,{ok:true});
+      }
+      const out=await login(pool,scope,b,authSecret);
+      // WinHTTP desktop client expects session first, then expiresAt.
+      return send(res,200,{ok:true,session:out.accessToken,expiresAt:out.expiresAt,accessToken:out.accessToken,product:out.product,username:out.username});
+     }
+     if(req.method==='POST'&&pathname==='/v1/validate'){
+      throttle(req,30);const b=await body(req);return send(res,200,await validateSession(pool,scope,b.accessToken||b.session,authSecret));
+     }
+     if(req.method==='POST'&&pathname==='/v1/session/verify'){
+      throttle(req,30);const b=await body(req);
+      const out=await validateSession(pool,scope,b.session,authSecret);
+      return send(res,200,{ok:true,session:b.session,expiresAt:new Date(out.expiresAt).toISOString()});
+     }
+     if(req.method==='POST'&&pathname==='/v1/device-reset-requests'){
+      throttle(req,7);const b=await body(req);
+      await requestDeviceReset(pool,scope,b);
+      return send(res,202,{ok:true});
+     }
+     throw new Failure(404,'NOT_FOUND');
    }
    if(req.method==='POST'&&pathname==='/api/admin/session'){
     throttle(req,7);checkAdminConfig();const b=await body(req);

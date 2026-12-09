@@ -123,8 +123,24 @@ test('Both FiveM product labels are consistent in admin and login views',async()
  const client=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
  for(const s of [html,admin,client]){
   assert.ok(s.includes('Internal FiveM'),'Internal label missing');
-  assert.ok(s.includes('External FiveM'),'External label missing');
+  assert.ok(s.includes('FiveM External Free'),'FiveM Free label missing');
   assert.ok(!s.includes('FiveM Internal'),'old Internal label still present');
-  assert.ok(!s.includes('FiveM External'),'old External label still present');
+  assert.ok(!s.includes('External FiveM'),'obsolete External label still present');
  }
+});
+
+test('Six admin product tabs and dropdowns are present and scoped',async()=>{
+ const html=await readFile(new URL('../public/admin.html',import.meta.url),'utf8');
+ const js=await readFile(new URL('../public/admin.js',import.meta.url),'utf8');
+ const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
+ for(const product of ['fivem_paid','freefire_external']){
+  assert.match(html,new RegExp('data-product="'+product+'"'));
+  assert.match(html,new RegExp('data-product-link="'+product+'"'));
+  assert.match(html,new RegExp('value="'+product+'"'));
+  assert.ok(js.includes(product+':{name:'));
+  assert.ok(app.includes(product+":'"));
+ }
+ assert.ok(html.includes('FiveM Pago'));
+ assert.ok(html.includes('Free Fire External'));
+ assert.ok(html.includes('FiveM External Free'));
 });
