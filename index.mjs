@@ -328,24 +328,18 @@ async function createProofRequest(userId,attachment){
   const mimeType=(attachment?.contentType||'').split(';')[0].toLowerCase();
   const proof=await attachmentBytes(attachment,5*1024*1024,['image/png','image/jpeg','image/webp']);
   const hash=crypto.createHash('sha256').update(proof).digest('hex');
-  let created;
-  try{
-    // One pending request per user: a subsequent image updates it instead of
-    // disappearing under the partial unique index keyfree_one_pending.
-    created=await pool.query(
-      `INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket)
-       VALUES($1,$2,$3,'external_fivem')
-       ON CONFLICT (discord_user) WHERE status='pending'
-       DO UPDATE SET image_url=excluded.image_url,proof_hash=excluded.proof_hash,
-         created_at=now(),visual_check='unavailable',visual_checked_at=NULL,
-         visual_evidence='{}'::jsonb
-       RETURNING id`,
-      [userId,attachment.url,hash]
-    );
-  }catch(e){
-    if(e.code==='23505')return {duplicate:true}; // image used in a different request
-    throw e;
-  }
+  // A previously submitted screenshot is allowed to be analyzed again.
+  // Only one in-flight request per user; a newer submission replaces the pending image.
+  const created=await pool.query(
+    `INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket)
+     VALUES($1,$2,$3,'external_fivem')
+     ON CONFLICT (discord_user) WHERE status='pending'
+     DO UPDATE SET image_url=excluded.image_url,proof_hash=excluded.proof_hash,
+       created_at=now(),visual_check='unavailable',visual_checked_at=NULL,
+       visual_evidence='{}'::jsonb
+     RETURNING id`,
+    [userId,attachment.url,hash]
+  );
   const id=created.rows[0].id;
   const evidence=await analyzeWithDeadline(proof,mimeType);
   const review=await completeVisualReview({id,userId,hash,evidence});
@@ -361,7 +355,6 @@ async function submitProof(i){
   const recent=await getRecentPendingRequest(i.user.id);
   if(recent)return i.editReply('⏳ Seu pedido #'+recent+' já está pendente. O bot está analisando automaticamente. Aguarde um minuto para substituir a imagem; não precisa usar /revisar.');
   const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
-  if(proof.duplicate)return i.editReply('⚠️ Esta imagem já foi usada em outro pedido. Envie um print novo.');
   return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence,proof.review)]});
 }
 
@@ -397,7 +390,6 @@ if(watchImages){
       const recent=await getRecentPendingRequest(message.author.id);
       if(recent)return reply({content:'⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto para substituir o print. O bot concluirá a análise automaticamente.'});
       const created=await createProofRequest(message.author.id,image);
-      if(created.duplicate)return reply({content:'⚠️ Esse print já foi usado em outro pedido. Envie uma imagem nova.'});
       return reply({embeds:[proofEmbed(created.id,created.evidence,created.review)]});
     }catch(e){
       console.warn('Falha no checker de print:',e.code||e.message);

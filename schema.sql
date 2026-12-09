@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS keyfree_private.requests (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   discord_user text NOT NULL CHECK (discord_user ~ '^[0-9]{15,21}$'),
   image_url text NOT NULL,
-  proof_hash text NOT NULL UNIQUE CHECK (proof_hash ~ '^[0-9a-f]{64}$'),
+  proof_hash text NOT NULL CHECK (proof_hash ~ '^[0-9a-f]{64}$'),
   status text NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','rejected','consumed')),
   bucket text NOT NULL DEFAULT 'external_fivem' CHECK(bucket IN ('external_fivem','external_ff','internal_fivem')),
   visual_check text NOT NULL DEFAULT 'unavailable' CHECK(visual_check IN ('visual_match','not_subscribed','uncertain','unavailable')),
@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS keyfree_private.requests (
   created_at timestamptz NOT NULL DEFAULT now(),
   resolved_at timestamptz
 );
+
+-- Permite reenviar a mesma imagem em pedidos diferentes, preservando o hash
+-- para identificar a imagem específica durante a revisão.
+ALTER TABLE keyfree_private.requests
+  DROP CONSTRAINT IF EXISTS requests_proof_hash_key;
 
 -- Para bases existentes: coluna e restrição aditivas, sem alterar pedidos anteriores.
 ALTER TABLE keyfree_private.requests
