@@ -249,7 +249,8 @@ test('reposição de key vencida não reinicia o cooldown do usuário original',
   assert.equal(result.restored,1);
   assert.equal(statements.at(-1).sql,'COMMIT');
   const q=statements.map(s=>s.sql).join('\n');
-  assert.doesNotMatch(q,/UPDATE keyfree_private\.claims/);
+  assert.doesNotMatch(q,/SET next_at=/);
+  assert.match(q,/SET key_dm_delete_after=now\(\)/);
   assert.doesNotMatch(q,/c\.next_at>now\(\)/);
   assert.match(q,/l\.expires_at>now\(\)/);
   assert.equal(userNextAt,'2026-12-09T10:57:00Z');
