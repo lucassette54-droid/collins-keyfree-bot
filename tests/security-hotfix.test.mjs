@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {reserveResend} from '../core.mjs';
 
-test('somente /resgatar pode disparar reenvio e apenas uma vez por minuto',async()=>{
+test('rotina antiga de reserva de reenvio permanece protegida no banco, sem comando público',async()=>{
   const queries=[];
   const pool={query:async(sql,params)=>{
     queries.push({sql,params});
@@ -20,8 +20,9 @@ test('somente /resgatar pode disparar reenvio e apenas uma vez por minuto',async
 
 test('clique repetido não envia a key ativa por DM novamente',async()=>{
   const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
-  assert.ok(code.includes("if(result.kind==='existing'&&!existing)return"));
-  assert.ok(code.includes("if(!await reserveResend(pool,i.user.id))"));
+  assert.ok(code.includes("if(result.kind==='existing')return"));
+  assert.ok(!code.includes('reserveResend(pool,i.user.id)'));
+  assert.ok(!code.includes("name==='resgatar'"));
   assert.ok(code.includes("if(!await hasApprovedProof(pool,userId,BUCKET))return false"));
   assert.ok(code.includes("const approved=await hasApprovedProof(pool,userId,BUCKET)"));
   assert.ok(!code.includes('await grantAccess(OWNER_ID)'));
