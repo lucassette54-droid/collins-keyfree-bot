@@ -2,7 +2,7 @@ import {Client,GatewayIntentBits,SlashCommandBuilder,ContextMenuCommandBuilder,A
 import pg from 'pg';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts,reserveResend} from './core.mjs';
+import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,getStockCounts} from './core.mjs';
 import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from './access.mjs';
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel,warmLocalOCR} from './proof.mjs';
 import {decideVisualReview,reviewReply} from './auto-review.mjs';
@@ -36,7 +36,6 @@ const commands=[
   new ContextMenuCommandBuilder().setName('Verificar print').setType(ApplicationCommandType.Message)
     .setDefaultMemberPermissions(null),
   new SlashCommandBuilder().setName('key').setDescription('Gerar Key Free External após liberação'),
-  new SlashCommandBuilder().setName('resgatar').setDescription('Reenviar por DM uma key ainda válida'),
   new SlashCommandBuilder().setName('stock').setDescription('Importar keys External FiveM (somente dono)')
     .addAttachmentOption(o=>o.setName('arquivo').setDescription('TXT com uma key por linha'))
     .addStringOption(o=>o.setName('keys').setDescription('Keys separadas por linha').setMaxLength(6000)),
@@ -142,19 +141,19 @@ async function attachmentBytes(a,max,types){
   if(b.length>max)throw Error('Arquivo grande demais.');
   return b;
 }
-async function deliver(userId,existing=null){
-  const result=existing||await claim(pool,userId,cipher,BUCKET);
+async function deliver(userId){
+  const result=await claim(pool,userId,cipher,BUCKET);
   if(result.kind==='empty')return 'O estoque de External FiveM está vazio.';
   if(result.kind==='cooldown')return 'Você poderá gerar outra key '+timeTag(result.nextAt)+'.';
   if(result.kind==='active_other')return 'Você já tem uma key ativa de outro produto. Aguarde o vencimento e o intervalo de liberação.';
-  if(result.kind==='existing'&&!existing)return 'Você já recebeu uma key ativa. Não foi gerada outra. Consulte a sua DM anterior ou use /resgatar para solicitar um novo envio (no máximo uma vez por minuto).';
+  if(result.kind==='existing')return 'Você já possui uma key ativa. Confira sua DM anterior; nenhuma nova key foi gerada.';
   if(result.bucket!==BUCKET)throw Error('A key não é External FiveM.');
   try{
     const user=await client.users.fetch(userId);
     await user.send('**Sua Key Free External (FiveM)**\nKey: '+result.key+'\nValidade: até <t:'+Math.floor(new Date(result.expiresAt).getTime()/1000)+':F>.\nA próxima key ficará disponível 2 horas após a geração.');
     return 'Sua Key Free External foi enviada por DM!';
   }catch{
-    return 'Sua key ficou reservada, mas a DM falhou. Habilite mensagens privadas e use /resgatar.';
+    return 'Sua key ficou reservada, mas a DM falhou. Ative suas mensagens privadas e procure a equipe.';
   }
 }
 function isLegacyPanel(m){
@@ -360,17 +359,31 @@ async function originalMessageForRequest(request,channel){
   return recent?.find(msg=>msg.author?.id===request.discord_user&&
     [...(msg.attachments?.values()||[])].some(a=>sameDiscordAttachment(a.url,proofPath)))||null;
 }
-async function markApprovedMessage(message,requestId,manual){
+// Replies to normal Discord messages cannot be ephemeral.
+// Delete only the bot's replies; the original screenshot and its reaction remain.
+const PROOF_REPLY_TTL_MS=60_000;
+function scheduleTemporaryReplyDeletion(sent,delayMs=PROOF_REPLY_TTL_MS){
+  if(!sent?.delete)return;
+  const timer=setTimeout(()=>{
+    void sent.delete().catch(err=>console.warn('Resposta temporária não removida:',err?.code||err?.message||String(err)));
+  },delayMs);
+  timer.unref?.();
+}
+async function temporaryProofReply(message,payload){
+  const sent=await message.reply({...payload,allowedMentions:{repliedUser:false,parse:[]}});
+  scheduleTemporaryReplyDeletion(sent);
+  return sent;
+}
+async function markApprovedMessage(message,requestId,manual,reviewerId=null){
   if(!message)return false;
   let marked=false;
   try{await message.react('✅');marked=true;}
   catch(err){console.warn('Sem permissão para reagir ao print:',err?.message||String(err));}
   if(manual){
     try{
-      await message.reply({
-        content:'✅ **PRINT APROVADO MANUALMENTE** • Pedido #'+requestId+
-          '\nCargo de acesso liberado. Confira #download e #gerar-key-free-external.',
-        allowedMentions:{repliedUser:false,parse:[]}
+      await temporaryProofReply(message,{
+        content:'✅ **PRINT APROVADO** • Pedido #'+requestId+
+          '\n**Aprovado por:** <@'+reviewerId+'>\nCargo de acesso liberado. Confira #download e #gerar-key-free-external.'
       });
     }catch(err){console.warn('Sem permissão para responder ao print aprovado:',err?.message||String(err));}
   }
@@ -415,9 +428,9 @@ async function manuallyApproveMessage(message,reviewerId){
     requestId=q.rows[0].id;
   }
   const result=await approveStoredProof(requestId,reviewerId,message);
-  const marked=await markApprovedMessage(message,result.id,!result.wasApproved);
+  const marked=await markApprovedMessage(message,result.id,!result.wasApproved,reviewerId);
   return result.wasApproved?'✅ O pedido #'+result.id+' já estava aprovado. Cargo conferido.':
-    '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'>.'+
+    '✅ Pedido #'+result.id+' aprovado por <@'+reviewerId+'>. Cargo liberado para <@'+result.userId+'>.'+
     (marked?' Print original marcado com ✅.':' Não consegui adicionar a reação no print. Confira a permissão Adicionar reações.');
 }
 async function approveRecordedRequest(request,reviewerId,channel){
@@ -425,8 +438,8 @@ async function approveRecordedRequest(request,reviewerId,channel){
     throw Error('O pedido não contém um comprovante de imagem válido.');
   const original=await originalMessageForRequest(request,channel);
   const result=await approveStoredProof(request.id,reviewerId,original);
-  const marked=original?await markApprovedMessage(original,result.id,!result.wasApproved):false;
-  return '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'>.'+
+  const marked=original?await markApprovedMessage(original,result.id,!result.wasApproved,reviewerId):false;
+  return '✅ Pedido #'+result.id+' aprovado por <@'+reviewerId+'>. Cargo liberado para <@'+result.userId+'>.'+
     (marked?' Print original marcado com ✅.':original?
       ' Não consegui reagir ao print original. Confira Adicionar reações.':
       ' Não foi possível localizar o print original para reagir.');
@@ -506,7 +519,7 @@ if(watchImages){
   client.on('messageCreate',async message=>{
     if(message.author.bot||!message.guild||message.channel?.name!=='liberar-acesso')return;
     if(!message.attachments.size)return;
-    const reply=payload=>message.reply({...payload,allowedMentions:{repliedUser:false}});
+    const reply=payload=>temporaryProofReply(message,payload);
     try{
       const {guild}=await accessContext();
       if(message.guild.id!==guild.id)return;
@@ -555,7 +568,7 @@ client.on('interactionCreate',async i=>{
     return i.reply({content:'Comando exclusivo do proprietário.',flags:MessageFlags.Ephemeral});
   if(name==='stock'&&i.guildId)
     return i.reply({content:'Use /stock no privado do bot.',flags:MessageFlags.Ephemeral});
-  if(['key','resgatar'].includes(name)&&(!i.guildId||i.channelId!==GENERATE_CHANNEL_ID))
+  if(name==='key'&&(!i.guildId||i.channelId!==GENERATE_CHANNEL_ID))
     return i.reply({content:ACCESS_DENIED_MESSAGE,flags:MessageFlags.Ephemeral});
   await i.deferReply({flags:MessageFlags.Ephemeral});
   try{
@@ -591,15 +604,9 @@ client.on('interactionCreate',async i=>{
       return i.editReply(await manuallyApproveById(i.options.getString('id'),i.user.id));
     }
     if(name==='liberar')return submitProof(i);
-    if(name==='key'||name==='resgatar'){
+    if(name==='key'){
       if(!await authorized(i.user.id))
         return i.editReply(VERIFICATION_REQUIRED_MESSAGE+'\n'+ACCESS_DENIED_MESSAGE);
-      if(name==='resgatar'){
-        const active=await recover(pool,i.user.id,cipher);
-        if(!active||active.bucket!==BUCKET)return i.editReply('Nenhuma key External FiveM ativa para recuperar.');
-        if(!await reserveResend(pool,i.user.id))return i.editReply('Aguarde 1 minuto para usar /resgatar novamente. A key anterior continua válida.');
-        return i.editReply(await deliver(i.user.id,active));
-      }
       return i.editReply(await deliver(i.user.id));
     }
     if(name==='pendentes'){
@@ -627,7 +634,7 @@ client.on('interactionCreate',async i=>{
           const original=await originalMessageForRequest({
             discord_user:userId,image_url:q.rows[0].image_url,visual_evidence:q.rows[0].visual_evidence
           },channel);
-          if(original)await markApprovedMessage(original,id,!approved.wasApproved);
+          if(original)await markApprovedMessage(original,id,!approved.wasApproved,i.user.id);
         }catch(err){
           console.warn('Comprovante aprovado, mas a imagem não pôde ser marcada:',err?.message||String(err));
         }

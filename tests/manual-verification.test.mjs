@@ -101,7 +101,7 @@ test('clique direito e slash são exclusivos do dono e marcam a imagem original'
   assert.ok(code.includes('manuallyApproveMessage(i.targetMessage,i.user.id)'));
   assert.ok(code.includes("message?.channelId!==channel.id"));
   assert.ok(code.includes('message.author?.bot'));
-  assert.ok(code.includes('await markApprovedMessage(message,result.id,!result.wasApproved)'));
+  assert.ok(code.includes('await markApprovedMessage(message,result.id,!result.wasApproved,reviewerId)'));
   assert.ok(code.includes("await message.react('✅')"));
   assert.ok(code.includes('ON CONFLICT (discord_user) WHERE status='));
   assert.ok(code.includes('WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='));
@@ -129,4 +129,35 @@ test('comando manual fica disponível ao dono sem Gerenciar Servidor, mas valida
   assert.ok(code.includes("if(id.kind==='request')"));
   assert.ok(code.includes("WHERE id=$1 AND bucket=$2 LIMIT 1"));
   assert.ok(code.includes("return approveRecordedRequest(q.rows[0],reviewerId,channel)"));
+});
+
+test('mensagem de aprovação tem nome curto e identifica o responsável',async()=>{
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes("content:'✅ **PRINT APROVADO** • Pedido #'+requestId+"));
+  assert.ok(source.includes("**Aprovado por:** <@'+reviewerId+'>"));
+  assert.ok(!source.includes('PRINT APROVADO MANUALMENTE'));
+  assert.ok(source.includes('markApprovedMessage(message,result.id,!result.wasApproved,reviewerId)'));
+  assert.ok(source.includes('markApprovedMessage(original,result.id,!result.wasApproved,reviewerId)'));
+  assert.ok(source.includes('markApprovedMessage(original,id,!approved.wasApproved,i.user.id)'));
+  assert.ok(source.includes('allowedMentions:{repliedUser:false,parse:[]}'));
+});
+test('respostas públicas do checker são temporárias e o print original permanece',async()=>{
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes('const PROOF_REPLY_TTL_MS=60_000;'));
+  assert.ok(source.includes('scheduleTemporaryReplyDeletion(sent);'));
+  assert.ok(source.includes('void sent.delete().catch('));
+  assert.ok(source.includes('const reply=payload=>temporaryProofReply(message,payload);'));
+  assert.ok(source.includes('await temporaryProofReply(message,{'));
+  assert.ok(!source.includes('message.delete()'));
+});
+test('removido /resgatar sem alterar a exigência de acesso às keys',async()=>{
+  const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(!source.includes("setName('resgatar')"));
+  assert.ok(!source.includes("name==='resgatar'"));
+  assert.ok(!source.includes('/resgatar'));
+  assert.ok(!source.includes('reserveResend('));
+  assert.ok(source.includes("if(name==='key')"));
+  assert.ok(source.includes('if(!await authorized(i.user.id))'));
+  assert.ok(source.includes('await deliver(i.user.id)'));
+  assert.ok(source.includes('await rest.put(Routes.applicationCommands(client.user.id),{body:commands})'));
 });
