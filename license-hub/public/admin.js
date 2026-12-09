@@ -254,6 +254,137 @@ async function executeBulk(){
   toast(count+' keys atualizadas.'+(errors.length?' '+errors.length+' falha(s); confira as permissões.':''),errors.length?'warning':'success');
  }finally{$state.busy=false;}
 }
+
+function durationCategory(seconds){
+ const h=Number(seconds)/3600;
+ if(h===24)return 'daily';if(h===168)return 'weekly';
+ if(h>=672&&h<=744&&h%24===0)return 'monthly';
+ if(h===8760)return 'yearly';
+ return 'custom';
+}
+function durationLabel(seconds){
+ const h=Number(seconds)/3600,category=durationCategory(seconds);
+ if(category==='daily')return 'Diário · 24 horas';
+ if(category==='weekly')return 'Semanal · 7 dias';
+ if(category==='monthly')return 'Mensal · '+(h/24)+' dias';
+ if(category==='yearly')return 'Anual · 365 dias';
+ return h%24===0?numeric(h/24)+' dias':numeric(h)+' horas';
+}
+function renderBatches(){
+ const container=$('batch-list'),search=$('search-batches').value.toLowerCase().trim(),product=$('batch-product').value,category=$('batch-duration').value;
+ const groups=[
+  ...$state.batches.map(b=>({...b,isLegacy:false})),
+  ...$state.legacyGroups.map(b=>({...b,isLegacy:true,issued_count:b.remaining,label:'Histórico agrupado',created_at:b.day+'T12:00:00Z'}))
+ ].filter(b=>(product==='all'||product===b.product)&&(category==='all'||category===durationCategory(b.duration_seconds))&&
+   (!search||[b.label,b.id,b.day,b.product,P[b.product]?.name,durationLabel(b.duration_seconds)].some(x=>String(x||'').toLowerCase().includes(search))))
+  .sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+ $('batches-total').textContent=numeric(groups.length);
+ $('batches-keys').textContent=numeric(groups.reduce((n,b)=>n+Number(b.remaining||0),0));
+ $('batches-active').textContent=numeric(groups.reduce((n,b)=>n+Number(b.active||0),0));
+ container.replaceChildren();
+ if(!groups.length){
+  const empty=node('div','empty-state');
+  add(empty,node('h3','', 'Nenhum lote encontrado'),node('p','', 'Gere keys ou altere os filtros para encontrar uma pilha.'));
+  container.append(empty);return;
+ }
+ for(const b of groups){
+  const style=durationCategory(b.duration_seconds),card=node('article','batch-card'),top=node('div','batch-top');
+  const emblem=node('div','batch-emblem '+style,style==='monthly'?'30':style==='weekly'?'7':style==='daily'?'24':style==='yearly'?'365':'✦');
+  const info=node('div','batch-info');
+  add(info,node('strong','',durationLabel(b.duration_seconds)+' · '+(P[b.product]?.name||b.product)),
+   node('small','',(b.isLegacy?'Histórico antigo':'Lote #'+b.id)+' • '+shortDate(b.created_at)+(b.label?' • '+b.label:'')));
+  const meta=node('div','batch-submeta');
+  meta.append(node('span','batch-tag'+(b.isLegacy?' legacy':''),b.isLegacy?'Histórico por dia e prazo':'Lote de geração único'));
+  info.append(meta);
+  const counts=node('div','batch-numbers');
+  for(const [field,label] of [['remaining','Restantes'],['unused','Disponíveis'],['active','Ativas'],['expired','Vencidas'],['revoked','Banidas']]){
+   const cell=node('div');add(cell,node('strong','',numeric(b[field])),node('small','',label));counts.append(cell);
+  }
+  add(top,emblem,info,counts);card.append(top);
+  const bar=node('div','batch-progress'),remaining=Math.max(1,Number(b.remaining||0));
+  for(const field of ['active','unused','expired','revoked']){
+   const segment=node('span','segment '+field);segment.style.width=Math.max(0,Number(b[field]||0))/remaining*100+'%';bar.append(segment);
+  }
+  card.append(bar);
+  const open=node('button','batch-open'),details=node('div','batch-contents hidden');open.type='button';
+  add(open,node('span','', 'Ver todas as keys e vencimentos'),getIcon('chevron'));
+  open.addEventListener('click',()=>{
+   const expanded=details.classList.contains('hidden');
+   details.classList.toggle('hidden',!expanded);card.classList.toggle('is-open',expanded);
+   if(expanded&&!details.dataset.loaded){details.dataset.loaded='1';void renderBatchKeys(b,details,0);}
+  });
+  add(card,open,details);container.append(card);
+ }
+}
+async function renderBatchKeys(group,host,page){
+ host.replaceChildren(node('div','empty-mini','Carregando detalhes do lote...'));
+ try{
+  const params=new URLSearchParams({page:String(page)});
+  if(group.isLegacy){params.set('product',group.product);params.set('day',group.day);params.set('duration',String(group.duration_seconds));}
+  else params.set('batchId',String(group.id));
+  const path=group.isLegacy?'/api/admin/batches/legacy-keys?':'/api/admin/batches/keys?';
+  const data=await json(path+params);
+  if(!host.isConnected)return;
+  host.replaceChildren();
+  if(!data.keys.length){host.append(node('div','empty-mini','Nenhuma key nesta página.'));return;}
+  const header=node('div','batch-key-header');
+  for(const title of ['Key / usuário','Status','Vencimento real','Copiar'])header.append(node('span','',title));
+  host.append(header);
+  for(const k of data.keys){
+   const row=node('div','batch-key-row'),key=node('div'),status=node('div'),validity=node('div'),action=node('div');
+   add(key,node('code','',k.key),node('span','batch-row-label',k.username||k.label||'Sem conta'));
+   add(status,stateBadge(keyStatus(k)));
+   add(validity,node('span','',k.expires_at?dateTime(k.expires_at):'Começa na ativação'),
+    node('span','batch-row-label',k.activated_at?'Ativada '+shortDate(k.activated_at):durationLabel(k.duration_seconds)));
+   const copyBtn=node('button','batch-copy','Copiar');copyBtn.type='button';copyBtn.addEventListener('click',()=>copy(k.key));action.append(copyBtn);
+   add(row,key,status,validity,action);host.append(row);
+  }
+  const pager=node('div','batch-page'),prev=node('button','btn btn-quiet','Anterior'),next=node('button','btn btn-quiet','Próxima');
+  prev.type=next.type='button';prev.disabled=page===0;next.disabled=!data.hasMore;
+  prev.addEventListener('click',()=>void renderBatchKeys(group,host,page-1));
+  next.addEventListener('click',()=>void renderBatchKeys(group,host,page+1));
+  add(pager,prev,node('span','', 'Página '+(page+1)+' · '+numeric(data.keys.length)+' keys'),next);host.append(pager);
+ }catch(e){host.replaceChildren(node('div','empty-mini','Falha ao carregar lote: '+e.message));}
+}
+async function openProductPurge(){
+ if(isBusy())return;
+ const product=$state.product;
+ if(!P[product])return toast('Escolha uma aba de jogo. Não existe exclusão global.','warning');
+ try{
+  const preview=await json('/api/admin/keys/purge-preview?product='+encodeURIComponent(product));
+  if(!Number(preview.keys))return toast('Nenhuma key para excluir nesta aba.','warning');
+  $state.purge=preview;
+  $('purge-title').textContent='Excluir todas • '+P[product].name;
+  $('purge-product-name').textContent=P[product].name;
+  $('purge-keys-count').textContent=numeric(preview.keys);
+  $('purge-accounts-count').textContent=numeric(preview.accounts);
+  $('purge-expected-phrase').textContent='EXCLUIR '+product;
+  $('purge-phrase').value='';$('purge-ack').checked=false;$('purge-confirm').disabled=true;
+  openModal('purge-modal');
+ }catch(e){toast(e.message,'error');}
+}
+function updatePurgeConfirmation(){
+ const data=$state.purge;
+ $('purge-confirm').disabled=!data||$state.busy||!$('purge-ack').checked||$('purge-phrase').value!=='EXCLUIR '+data.product;
+}
+async function performProductPurge(){
+ const preview=$state.purge;
+ if(!preview||isBusy())return;
+ if(!$('purge-ack').checked||$('purge-phrase').value!=='EXCLUIR '+preview.product)
+  return toast('Marque a confirmação e digite a frase exata.','error');
+ $state.busy=true;updatePurgeConfirmation();
+ try{
+  const result=await json('/api/admin/keys/purge','POST',{
+   product:preview.product,confirm:'EXCLUIR '+preview.product,
+   expectedKeys:preview.keys,expectedAccounts:preview.accounts
+  });
+  $state.purge=null;$state.selected.clear();closeModal();
+  toast(result.deletedKeys+' keys e '+result.deletedAccounts+' contas excluídas apenas de '+P[result.product].name+'.');
+  await loadAll(false);
+ }catch(e){toast(e.message,'error');}
+ finally{$state.busy=false;updatePurgeConfirmation();}
+}
+
 function renderAccounts(){
  const q=$('search-accounts').value.trim().toLowerCase(),product=$('accounts-product').value,status=$('accounts-status').value;
  const rows=$state.accounts.filter(a=>(product==='all'||a.product===product)&&(!q||[a.username,a.key_id,a.id,a.license_label].some(x=>String(x||'').toLowerCase().includes(q)))&&(status==='all'||(status==='bound'?a.hwid_bound:status==='free'?!a.hwid_bound:!!a.revoked_at)));
