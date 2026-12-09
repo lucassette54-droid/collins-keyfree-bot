@@ -68,6 +68,14 @@ test('bot tenta reavaliar somente recusas automáticas inconclusivas recentes',a
   assert.ok(source.includes('async function retryRecentOcrFailures(){'));
   assert.ok(source.includes("visual_check IN ('uncertain','unavailable')"));
   assert.ok(source.includes("visual_evidence->>'auto_review'='true'"));
-  assert.ok(source.includes("COALESCE(r.visual_evidence->>'ocr_revision','')<>'sparse_v2'"));
+  assert.ok(source.includes("COALESCE(r.visual_evidence->>'ocr_revision','')<>'focused_v3'"));
   assert.ok(source.includes('await retryRecentOcrFailures()'));
+});
+
+test('o novo motor reanalisa uma única vez prints recusados pela versão anterior',async()=>{
+  const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
+  assert.ok(code.includes("COALESCE(r.visual_evidence->>'ocr_revision','')<>'focused_v3'"));
+  assert.ok(code.includes("visual_check IN ('uncertain','unavailable')"));
+  assert.ok(code.includes("AND NOT EXISTS ("));
+  assert.ok(code.includes("current.status IN ('pending','approved')"));
 });
