@@ -126,7 +126,7 @@ O único post público permanente do bot é o **painel com o botão Gerar Key Fr
 
 ## Reimportar keys usadas e vencidas
 
-No privado do bot, envie novamente suas keys no comando `/stock`. Uma key que **já passou pelo estoque** pode voltar para disponível se **venceu e concluiu também o cooldown de 2 horas**, não está revogada, não está vinculada a uma conta nem possui claim ativa. A operação limpa a atribuição antiga, redefine o vencimento e recoloca a key no estoque, de forma transacional. O comando informa quantas foram **devolvidas**, quantas ainda estão ativas/em cooldown e quantas são inválidas. Não recria keys revogadas ou que estejam vinculadas a alguém. A key reutilizada já foi conhecida por um usuário anterior, portanto só recoloque se aceitar esse risco de segurança.
+No privado do bot, envie novamente suas keys no comando `/stock`. Uma key que **já passou pelo estoque** pode voltar a ficar disponível **assim que vencer sua validade de 1 hora**, mesmo que o usuário que a recebeu ainda esteja no intervalo de 2 horas para gerar outra. Esse intervalo **continua registrado e obrigatório para o usuário**; a reposição não altera o registro de cooldown. A key não pode estar revogada, vinculada a uma conta ou ter uma utilização ainda ativa. A operação limpa a atribuição antiga, redefine o vencimento e recoloca a key no estoque em transação. O comando informa quantas foram **devolvidas**, quantas ainda estão válidas/em uso e quantas são inválidas. Não recria keys revogadas ou que estejam vinculadas a alguém. **A key reutilizada já foi conhecida por um usuário anterior**, por isso não há isolamento de segredo entre usuários; só reutilize se esse risco for aceitável.
 
 ### Limpeza reforçada de mensagens
 
