@@ -295,15 +295,21 @@ async function retryRecentOcrFailures(){
   const result=await pool.query(`
     UPDATE keyfree_private.requests SET status='pending',resolved_at=NULL
      WHERE id IN (
-       SELECT id FROM keyfree_private.requests
-        WHERE bucket='external_fivem' AND status='rejected'
-          AND visual_check IN ('uncertain','unavailable')
-          AND created_at>now()-interval '24 hours'
-          AND created_at<now()-interval '90 seconds'
-          AND visual_evidence->>'auto_review'='true'
-          AND COALESCE(visual_evidence->>'ocr_revision','')<>'sparse_v2'
-          AND abs(extract(epoch FROM (resolved_at-visual_checked_at)))<1
-        ORDER BY created_at DESC LIMIT 12
+       SELECT r.id FROM keyfree_private.requests AS r
+        WHERE r.bucket='external_fivem' AND r.status='rejected'
+          AND r.visual_check IN ('uncertain','unavailable')
+          AND r.created_at>now()-interval '24 hours'
+          AND r.created_at<now()-interval '90 seconds'
+          AND r.visual_evidence->>'auto_review'='true'
+          AND COALESCE(r.visual_evidence->>'ocr_revision','')<>'sparse_v2'
+          AND abs(extract(epoch FROM (r.resolved_at-r.visual_checked_at)))<1
+          AND NOT EXISTS (
+            SELECT 1 FROM keyfree_private.requests AS current
+             WHERE current.discord_user=r.discord_user
+               AND current.bucket='external_fivem'
+               AND current.status IN ('pending','approved')
+          )
+        ORDER BY r.created_at DESC LIMIT 12
      )
      RETURNING id
   `);
