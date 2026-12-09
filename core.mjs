@@ -8,6 +8,18 @@ export function parseKeys(text) {
   if(!keys.length || keys.length>1000 || keys.some(k=>!KEY_RE.test(k))) throw Error('Use uma key COLL- por linha, no máximo 1000.');
   return keys;
 }
+export function parseStockInput(text) {
+  if(typeof text!=='string'||Buffer.byteLength(text)>256000)throw Error('Arquivo grande demais.');
+  const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).map(x=>x.trim().toUpperCase()).filter(Boolean);
+  if(!lines.length||lines.length>1000)throw Error('Informe de 1 a 1000 keys, uma por linha.');
+  const seen=new Set(),keys=[];let invalid=0,repeated=0;
+  for(const line of lines){
+    if(!KEY_RE.test(line)){invalid++;continue;}
+    if(seen.has(line)){repeated++;continue;}
+    seen.add(line);keys.push(line);
+  }
+  return {keys,invalid,repeated};
+}
 export const keyHash=key=>crypto.createHash('sha256').update(key).digest('hex');
 export function cipherTools(secret) {
   const key=Buffer.from(secret||'','base64'); if(key.length!==32)throw Error('STOCK_ENCRYPTION_KEY precisa conter 32 bytes em base64.');
@@ -17,12 +29,25 @@ export function cipherTools(secret) {
   };
 }
 export async function addStock(pool,keys,cipher) {
-  const client=await pool.connect(); try { await client.query('BEGIN'); let added=0, rejected=0;
-    for(const key of keys){ const r=await client.query(`SELECT l.id FROM collins_private.licenses l WHERE l.key_hash=$1 AND l.product='external' AND l.revoked_at IS NULL AND NOT EXISTS (SELECT 1 FROM collins_private.accounts a WHERE a.license_id=l.id) FOR UPDATE`,[keyHash(key)]);
-      if(!r.rowCount){rejected++;continue} const inserted=await client.query('INSERT INTO keyfree_private.stock(license_id,cipher) VALUES($1,$2) ON CONFLICT DO NOTHING',[r.rows[0].id,cipher.seal(key)]); if(inserted.rowCount)added++;else rejected++;
-    } await client.query('COMMIT');return {added,rejected};
-  } catch(e){await client.query('ROLLBACK');throw e} finally{client.release()}
+  const db=await pool.connect();
+  const result={added:0,unknown:0,unavailable:0,assigned:0,alreadyStocked:0};
+  try {
+    await db.query('BEGIN');
+    for(const key of keys){
+      const r=await db.query(`SELECT l.id,l.product,l.revoked_at,
+        EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=l.id) AS assigned
+        FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l`,[keyHash(key)]);
+      if(!r.rowCount){result.unknown++;continue;}
+      const license=r.rows[0];
+      if(license.product!=='external'||license.revoked_at){result.unavailable++;continue;}
+      if(license.assigned){result.assigned++;continue;}
+      const inserted=await db.query('INSERT INTO keyfree_private.stock(license_id,cipher) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING license_id',[license.id,cipher.seal(key)]);
+      if(inserted.rowCount)result.added++;else result.alreadyStocked++;
+    }
+    await db.query('COMMIT');return result;
+  }catch(e){await db.query('ROLLBACK');throw e}finally{db.release();}
 }
+
 export async function claim(pool,user,cipher) {
   if(!/^[0-9]{15,21}$/.test(user))throw Error('Usuário inválido.');
   const c=await pool.connect(); try {await c.query('BEGIN'); await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[user]);
