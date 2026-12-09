@@ -27,6 +27,6 @@ test('novo print substitui somente pedido pendente e impede OCR antigo de sobres
   assert.ok(source.includes("WHERE id=$3 AND proof_hash=$4 AND status='pending'"));
   assert.ok(source.includes("if(e.code==='23505')return {duplicate:true}"));
   assert.ok(source.includes('hasApprovedProof(pool,message.author.id,BUCKET)'));
-  assert.ok(source.includes('A aprovação depende da equipe'));
+  assert.ok(source.includes('O bot concluirá a análise automaticamente'));
   assert.ok(!source.includes('if(created)await message.reply'));
 });
