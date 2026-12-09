@@ -149,7 +149,7 @@ export function evaluateOCRText({text,confidence=0}={}){
     :subscribed.length&&notSubscribed.length
       ?'O print contém sinais contraditórios de inscrição.'
       :!best?'Estado do botão não identificado no texto extraído.'
-        :score<0.67?'Leitura OCR pouco confiável.'
+        :score<0.60?'Leitura OCR pouco confiável.'
           :status==='visual_match'?'O print parece mostrar o canal e um botão de inscrição ativa.'
             :status==='not_subscribed'?'O print parece mostrar o botão de inscrever-se.':'Imagem inconclusiva.';
   return {
