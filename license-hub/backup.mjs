@@ -3,12 +3,14 @@ import crypto from 'node:crypto';
 const S='collins_hub_private';
 const LIMIT=25*1024*1024;
 export const COLUMNS={
- keys:['id','product','key_hash','key_ciphertext','label','duration_seconds','created_at','activated_at','expires_at','revoked_at','last_login_at'],
+ keys:['id','product','key_hash','key_ciphertext','label','duration_seconds','batch_id','issued_duration_seconds','created_at','activated_at','expires_at','revoked_at','last_login_at'],
  accounts:['id','product','key_id','username','password_hash','hwid_hash','created_at','last_login_at'],
  reset_requests:['id','account_id','state','created_at','decided_at'],
  audit:['id','product','key_id','action','created_at','details']
 };
 const entries=Object.entries(COLUMNS);
+const legacyKeyColumns=COLUMNS.keys.filter(key=>key!=='batch_id'&&key!=='issued_duration_seconds');
+const hasExactColumns=(row,columns)=>Object.keys(row).sort().join(',')===[...columns].sort().join(',');
 const countRows=rows=>Object.fromEntries(Object.entries(rows).map(([name,list])=>[name,list.length]));
 const checkSecret=secret=>{
  if(!/^[a-f0-9]{64}$/i.test(String(secret||'')))throw Error('BACKUP_SECRET_INVALID');
@@ -66,7 +68,7 @@ export function validateBackup(snapshot){
   total+=rows.length;
   if(total>300000)throw Error('BACKUP_TOO_MANY_ROWS');
   for(const row of rows){
-   if(!row||typeof row!=='object'||Array.isArray(row)||Object.keys(row).sort().join(',')!==[...columns].sort().join(','))
+   if(!row||typeof row!=='object'||Array.isArray(row)||(!hasExactColumns(row,columns)&&!(table==='keys'&&hasExactColumns(row,legacyKeyColumns))))
     throw Error('BACKUP_ROW_MISMATCH');
   }
  }
@@ -86,7 +88,19 @@ export async function restoreBackup(pool,snapshot){
    const rows=snapshot.rows[table];
    for(let start=0;start<rows.length;start+=100){
     const chunk=rows.slice(start,start+100),values=[];
-    const tuples=chunk.map(row=>'('+columns.map(key=>{values.push(row[key]);return '$'+values.length;}).join(',')+')');
+    const tuples=chunk.map(row=>'('+columns.map(key=>{values.push(table==='keys'&&key==='issued_duration_seconds'&&row[key]===undefined?row.duration_seconds:(row[key]===undefined?null:row[key]));return '
+    await client.query('INSERT INTO '+S+'.'+table+'('+columns.join(',')+') VALUES '+tuples.join(','),values);
+   }
+   await client.query("SELECT setval(pg_get_serial_sequence('"+S+'.'+table+"','id'),GREATEST(COALESCE((SELECT MAX(id) FROM "+S+'.'+table+"),0),1),(SELECT COUNT(*)>0 FROM "+S+'.'+table+"))");
+   const check=await client.query('SELECT COUNT(*)::bigint AS n FROM '+S+'.'+table);
+   if(BigInt(check.rows[0].n)!==BigInt(rows.length))throw Error('RESTORE_COUNT_MISMATCH');
+  }
+  await client.query('COMMIT');
+  return counts;
+ }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}
+ finally{client.release();}
+}
++values.length;}).join(',')+')');
     await client.query('INSERT INTO '+S+'.'+table+'('+columns.join(',')+') VALUES '+tuples.join(','),values);
    }
    await client.query("SELECT setval(pg_get_serial_sequence('"+S+'.'+table+"','id'),GREATEST(COALESCE((SELECT MAX(id) FROM "+S+'.'+table+"),0),1),(SELECT COUNT(*)>0 FROM "+S+'.'+table+"))");
