@@ -1,0 +1,14 @@
+{
+  "name": "collins-internal-fivem-portal",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "dev": "node --watch src/server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "issue:key": "node scripts/issue-key.mjs"
+  },
+  "dependencies": { "pg": "8.16.3" }
+}
