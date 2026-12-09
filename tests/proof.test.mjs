@@ -68,7 +68,7 @@ test('API de status legado funciona sem chamada paga',async()=>{
 });
 test('O código no Discord usa OCR offline e restringe keys ao cargo',async()=>{
   const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
-  assert.ok(code.includes('analyzeSubscriptionEvidence({bytes:proof,mimeType})'));
+  assert.ok(code.includes('analyzeWithDeadline(proof,mimeType)'));
   assert.ok(code.includes("client.on('messageCreate'"));
   assert.ok(code.includes("WATCH_CHANNEL_IMAGES"));
   assert.ok(code.includes("await grantAccess(userId)"));

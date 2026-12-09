@@ -7,7 +7,7 @@ Bot Discord para **External FiveM**, com envio de prints, revisão de acesso por
 1. O usuário envia um print da página de inscrição no canal **#liberar-acesso**. Com a opção de mensagem direta ligada, não precisa usar /liberar. Também é possível usar /liberar com um print anexado.
 2. O bot tenta extrair texto **no servidor**. Acompanha a inscrição em diferentes idiomas (por exemplo Inscrito, Subscribed, Suscrito, Abonné, Abonniert, Iscritto). Para idiomas não latinos, os pacotes de idioma precisam estar habilitados no OCR.
 3. O resultado é exibido num embed: **verde** (OCR aparentemente compatível), **vermelho** (botão ainda não inscrito), **amarelo** (inconclusivo) ou **cinza** (OCR indisponível). Quando há nome diferente ou o @handle não aparece com clareza, o resultado é **inconclusivo**.
-4. Mesmo resultado verde **não comprova a inscrição real**. A imagem pode ser manipulada, o texto pode vir de outro lugar da tela e o OCR pode errar. A equipe confere o print e aprova o pedido com **/revisar** antes de liberar o cargo.
+4. O bot conclui a análise automaticamente. Se o @handle oficial e o botão de inscrição ativa forem reconhecidos com alta confiança, libera o cargo. Se a imagem for incerta ou não puder ser lida, encerra o pedido sem liberar e orienta a enviar outra foto. Isso é apenas aprovação visual, **não confirma inscrição real no YouTube**.
 5. Depois de aprovado, o usuário recebe o cargo **1580111447965569024** e pode acessar os canais **#download** e **#gerar-key-free-external** (ID **1569115456944738546**).
 6. Ao apertar **Gerar Key Free External**, o bot confere novamente o cargo e a permissão efetiva de visualizar os dois canais antes de entregar uma key por DM.
 
@@ -30,8 +30,8 @@ O pacote de OCR e o motor WebAssembly podem baixar os modelos de idioma pela int
 ## Comandos
 
 - /liberar print: envia um print pelo Discord.
-- /pendentes: lista pedidos para a equipe, com resultado do OCR.
-- /revisar id decisao: aprova ou recusa o pedido e, em caso de aprovação, libera o cargo.
+- /pendentes: mostra os últimos pedidos e resultados, inclusive antigos, aprovados e recusados.
+- /revisar id decisao: permite ao proprietário corrigir manualmente uma decisão automática errada; não é necessário para cada print.
 - /meu-acesso: mostra se faltam o cargo ou permissões nos dois canais.
 - /corrigir-meu-acesso: corrige o cargo e as permissões do proprietário.
 - /stock: importa keys External FiveM válidas no privado do bot, apenas para o dono.
@@ -44,7 +44,7 @@ Cada key dura uma hora. Outra pode ser gerada duas horas depois da emissão ante
 
 ## Segurança e privacidade
 
-- Um print é somente **indício visual**, não prova de inscrição. A equipe mantém a decisão final.
+- Um print é somente **indício visual**, não prova de inscrição. A aprovação automática verifica a aparência; a equipe pode corrigir o resultado manualmente.
 - O OCR local não envia os pixels para uma API de IA paga. O bot ainda recebe e armazena referências dos prints do Discord e registra apenas o resultado resumido da leitura no Supabase.
 - A licença External FiveM é protegida por vínculo de HWID no banco, mas o servidor de autenticação do aplicativo precisa verificar o hash em cada login.
 - O usuário nunca fornece senha Google ou YouTube. Não exponha tokens, credenciais, HWIDs em texto puro ou keys em mensagens públicas.
@@ -70,7 +70,7 @@ Uma proteção adicional em PostgreSQL impede que processos antigos emitam novas
 
 **Cliques repetidos não enviam novamente a key ativa.** Se o usuário já recebeu uma key, o botão informa que ela continua válida. Para recuperar uma DM perdida, há `/resgatar`, limitado a **1 reenvio por minuto** no banco. A emissão de novas keys continua com validade de **1 hora** e intervalo de **2 horas** a partir da geração anterior.
 
-Um pedido só muda para aprovado quando a equipe executa `/revisar`. A leitura do print por OCR, mesmo exibindo verde, não representa aprovação real da inscrição. Não aceite o cargo como única prova.
+Um pedido pode ser aprovado automaticamente quando a leitura OCR é suficientemente clara e o @handle oficial está visível. A imagem **não representa prova real da inscrição**. A equipe ainda pode usar `/revisar` em casos recusados erroneamente. O banco continua exigindo um registro `approved` antes de emitir keys.
 
 O banco foi protegido antes do deploy do bot. Se o Render ainda estiver rodando código antigo, ele poderá exibir uma mensagem de erro genérica diante de tentativas bloqueadas, mas o banco não permitirá a nova emissão sem aprovação.
 
@@ -82,4 +82,18 @@ Arquivos inválidos, prints reutilizados por outras solicitações e erros de OC
 
 O usuário deve enviar PNG/JPEG/WebP com até 5 MB no #liberar-acesso. Para mensagens comuns, habilite Message Content Intent no aplicativo Discord e `WATCH_CHANNEL_IMAGES=true` no Render. Se nada for respondido, confirme o deploy do último commit, o status do bot, as permissões **Ver canal / Enviar mensagens / Ver histórico** e os logs do Render.
 
-**Importante:** um print com o texto Inscrito não comprova uma inscrição real. A análise automática apenas auxilia a equipe. O proprietário pode conferir o pedido com `/pendentes` e, após revisar o print, decidir por `/revisar id:1 decisao:Aprovar` (com o número real do pedido). Nenhuma key é liberada sem aprovação registrada.
+**Importante:** um print com o texto Inscrito não comprova uma inscrição real. A análise automática apenas auxilia a equipe. O proprietário pode consultar o histórico com `/pendentes`; pedidos nítidos são aceitos automaticamente. Prints duvidosos são encerrados com uma explicação e podem ser reenviados. Uma key só pode ser entregue após o banco registrar `approved` e o bot atribuir o cargo.
+
+## Revisão automática de todas as imagens, antigas e novas
+
+A partir desta revisão, **nenhum print deve ficar indefinidamente parado em status `pending`**. O bot:
+
+1. Analisa cada imagem nova no canal #liberar-acesso e pelo comando `/liberar` sem precisar de `/revisar`.
+2. **Aprova visualmente** apenas se o OCR reconhecer o @handle `@CollinsStore-t1r`, o estado inscrito sem contradições e leitura de confiança suficiente (>=80%).
+3. Só registra `approved` **após entregar o cargo Discord com sucesso**, mantendo a exigência de cargo e acesso aos canais para gerar keys.
+4. Para prints ilegíveis, incertos, com outro canal, erro de OCR ou imagem vencida, registra `rejected`, explica o motivo e pede uma nova imagem. Não aprova qualquer print apenas para eliminar pendências.
+5. Na inicialização, e novamente a cada 60 segundos, busca até seis pedidos antigos que estão `pending` há mais de 90 segundos, relê a imagem e conclui o processamento. O resultado é informado por DM quando possível.
+6. Cada OCR tem limite de 30 segundos para não deixar pedidos presos. O resultado visual, motivo e método ficam registrados em `visual_evidence` do Supabase.
+7. O comando `/pendentes` apresenta os últimos 15 resultados, e o proprietário pode corrigir uma rejeição com `/revisar`.
+
+**Limites:** a leitura é local e gratuita por imagem, mas limitada pelos recursos do Render. O texto do botão pode ser forjado e o sistema não confirma a inscrição real no YouTube. Se o bot estiver offline ou o Render não estiver usando o commit atualizado, o processamento automático não funciona. O bot precisa de permissão **Gerenciar Cargos**, posição de cargo adequada, `WATCH_CHANNEL_IMAGES=true` e Message Content Intent ativada.

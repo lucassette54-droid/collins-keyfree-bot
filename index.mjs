@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts,reserveResend} from './core.mjs';
 import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from './access.mjs';
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel} from './proof.mjs';
+import {decideVisualReview,reviewReply} from './auto-review.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
@@ -36,7 +37,7 @@ const commands=[
     .addStringOption(o=>o.setName('id').setDescription('ID do pedido').setRequired(true))
     .addStringOption(o=>o.setName('decisao').setDescription('Aprovar ou recusar').setRequired(true)
       .addChoices({name:'Aprovar',value:'approved'},{name:'Recusar',value:'rejected'})),
-  new SlashCommandBuilder().setName('pendentes').setDescription('Listar comprovantes pendentes (somente dono)'),
+  new SlashCommandBuilder().setName('pendentes').setDescription('Consultar resultados de prints antigos e atuais (somente dono)'),
   new SlashCommandBuilder().setName('painel').setDescription('Atualizar o painel de geração (somente dono)'),
   new SlashCommandBuilder().setName('configurar-acesso').setDescription('Configurar o cargo nos canais (somente dono)'),
   new SlashCommandBuilder().setName('meu-acesso').setDescription('Diagnosticar cargo e visibilidade dos canais'),
@@ -102,7 +103,7 @@ async function grantAccess(userId){
   const [bot,member]=await Promise.all([guild.members.fetchMe(),guild.members.fetch(userId)]);
   if(!bot.permissions.has(PermissionFlagsBits.ManageRoles))throw Error('O bot precisa de Gerenciar Cargos.');
   if(bot.roles.highest.comparePositionTo(role)<=0)throw Error('Coloque o cargo do bot acima do cargo de acesso.');
-  if(!member.roles.cache.has(role.id))await member.roles.add(role,'Comprovante aprovado pela equipe Collins.');
+  if(!member.roles.cache.has(role.id))await member.roles.add(role,'Comprovante aceito no sistema Collins.');
 }
 async function configureAccessChannels(){
   const {guild,role,channel}=await accessContext();
@@ -172,9 +173,9 @@ async function ensurePanel(){
   }else await channel.send(panelPayload());
   console.log('Painel External FiveM atualizado.');
 }
-function proofEmbed(id,evidence){
+function proofEmbed(id,evidence,review){
   const e=typeof evidence==='string'?{status:evidence}:evidence||{status:'unavailable'};
-  const green=e.status==='visual_match',red=e.status==='not_subscribed';
+  const green=review?.status==='approved',red=review?.status==='rejected';
   const safe=text=>String(text||'').replace(/[@<>`]/g,' ').trim();
   const context=[];
   if(e.language&&e.language!=='indeterminado')context.push('**Idioma detectado:** '+safe(e.language).slice(0,30));
@@ -187,13 +188,13 @@ function proofEmbed(id,evidence){
   if(e.engine==='ocr_local')context.push('**Motor:** OCR local, sem API paga.');
   return new EmbedBuilder()
     .setColor(green?0x22c55e:red?0xdc2626:0xf59e0b)
-    .setTitle(green?'✅ CHECKER GRATUITO: PRINT COMPATÍVEL':red?'❌ PRINT NÃO COMPATÍVEL':'⚠️ PRINT EM REVISÃO')
+    .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':red?'⚠️ PRINT NÃO ACEITO':'⏳ PROCESSANDO IMAGEM')
     .setDescription([
       '**Pedido #'+id+'**',visualStatusLabel(e.status),
       ...context,
       '',
       'Leitura automática de texto, sem IA paga. O nome exibido pode mudar, mas sem @handle visível o resultado será inconclusivo. Um print NÃO comprova inscrição real.',
-      '**O cargo só é entregue após a aprovação da equipe**, pelo comando /revisar.'
+      reviewReply(id,review)||'A análise será concluída automaticamente.'
     ].join('\n'));
 }
 async function getRecentPendingRequest(userId){
@@ -203,6 +204,97 @@ async function getRecentPendingRequest(userId){
   );
   return q.rows[0]?.id||null;
 }
+async function analyzeWithDeadline(bytes,mimeType){
+  let timer;
+  try{
+    return await Promise.race([
+      analyzeSubscriptionEvidence({bytes,mimeType}),
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('OCR_TIMEOUT')),30000);})
+    ]);
+  }catch(err){
+    console.warn('OCR indisponível ou esgotado:',err.code||err.message);
+    return {status:'unavailable',state:'unknown',channel_identity:'weak_or_missing',
+      language:'indeterminado',confidence:0,button_text:'',needs_manual_review:false,
+      reason:'Leitura não concluída em 30 segundos. Envie outra imagem.',engine:'ocr_local'};
+  }finally{clearTimeout(timer);}
+}
+async function completeVisualReview({id,userId,hash,evidence}){
+  const decision=decideVisualReview(evidence);
+  const db=await pool.connect();
+  let transaction=false;
+  try{
+    await db.query('BEGIN');transaction=true;
+    // Conditional update ensures stale OCR work cannot approve a replaced image.
+    const updated=await db.query(
+      `UPDATE keyfree_private.requests
+         SET status=$1,resolved_at=now(),visual_check=$2,visual_checked_at=now(),
+             visual_evidence=$3::jsonb
+       WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='pending'
+       RETURNING id`,
+      [decision.status,evidence.status,JSON.stringify({...evidence,auto_review:true,auto_reason:decision.reason}),id,userId,hash]
+    );
+    if(!updated.rowCount){
+      await db.query('ROLLBACK');transaction=false;
+      return {status:'superseded',reason:'Comprovante substituído ou já analisado.'};
+    }
+    if(decision.status==='approved')await grantAccess(userId);
+    await db.query('COMMIT');transaction=false;
+    return decision;
+  }catch(err){
+    if(transaction)await db.query('ROLLBACK').catch(()=>{});
+    console.warn('Falha de liberação automática de #'+id+':',err.code||err.message);
+    const reason='A análise foi concluída, mas o bot não conseguiu liberar o cargo. Avise a equipe e confira as permissões de Gerenciar Cargos.';
+    await pool.query(
+      `UPDATE keyfree_private.requests SET status='rejected',resolved_at=now(),
+          visual_check=$1,visual_checked_at=now(),visual_evidence=$2::jsonb
+        WHERE id=$3 AND discord_user=$4 AND proof_hash=$5 AND status='pending'`,
+      [evidence.status,JSON.stringify({...evidence,auto_review:true,auto_error:'grant_access_failed'}),id,userId,hash]
+    ).catch(error=>console.warn('Falha ao registrar status de OCR:',error.code||error.message));
+    return {status:'rejected',reason};
+  }finally{
+    db.release();
+  }
+}
+async function reviewStoredPending(){
+  const pending=await pool.query(
+    `SELECT id,discord_user,image_url,proof_hash
+       FROM keyfree_private.requests
+      WHERE bucket='external_fivem' AND status='pending'
+        AND created_at<now()-interval '90 seconds'
+      ORDER BY created_at LIMIT 6`
+  );
+  for(const request of pending.rows){
+    let evidence;
+    try{
+      const name=new URL(request.image_url).pathname.toLowerCase();
+      const mime=name.endsWith('.webp')?'image/webp':name.endsWith('.jpg')||name.endsWith('.jpeg')?'image/jpeg':'image/png';
+      const bytes=await attachmentBytes({url:request.image_url,size:0,contentType:mime},5*1024*1024,
+        ['image/png','image/jpeg','image/webp']);
+      evidence=await analyzeWithDeadline(bytes,mime);
+    }catch(err){
+      evidence={status:'unavailable',state:'unknown',channel_identity:'weak_or_missing',
+        language:'indeterminado',confidence:0,reason:'Imagem antiga indisponível; reenvie outra foto.',
+        button_text:'',needs_manual_review:false,engine:'ocr_local'};
+      console.warn('Não foi possível reler o pedido #'+request.id+':',err.code||err.message);
+    }
+    const decision=await completeVisualReview({
+      id:request.id,userId:request.discord_user,hash:request.proof_hash,evidence
+    });
+    if(decision.status==='superseded')continue;
+    await client.users.fetch(request.discord_user)
+      .then(user=>user.send(reviewReply(request.id,decision)))
+      .catch(err=>console.warn('Não foi possível avisar usuário do pedido #'+request.id+':',err.code||err.message));
+  }
+}
+let oldReviewBusy=false;
+async function runOldReview(){
+  if(oldReviewBusy)return;
+  oldReviewBusy=true;
+  try{await reviewStoredPending();}
+  catch(err){console.warn('Falha na varredura de pedidos antigos:',err.code||err.message);}
+  finally{oldReviewBusy=false;}
+}
+
 async function createProofRequest(userId,attachment){
   const mimeType=(attachment?.contentType||'').split(';')[0].toLowerCase();
   const proof=await attachmentBytes(attachment,5*1024*1024,['image/png','image/jpeg','image/webp']);
@@ -226,13 +318,9 @@ async function createProofRequest(userId,attachment){
     throw e;
   }
   const id=created.rows[0].id;
-  const evidence=await analyzeSubscriptionEvidence({bytes:proof,mimeType});
-  // A newer image may replace this proof while the OCR is still running.
-  await pool.query(
-    "UPDATE keyfree_private.requests SET visual_check=$1,visual_checked_at=now(),visual_evidence=$2::jsonb WHERE id=$3 AND proof_hash=$4 AND status='pending'",
-    [evidence.status,JSON.stringify(evidence),id,hash]
-  ).catch(e=>console.warn('Falha ao salvar checker visual:',e.code||e.message));
-  return {id,evidence};
+  const evidence=await analyzeWithDeadline(proof,mimeType);
+  const review=await completeVisualReview({id,userId,hash,evidence});
+  return {id,evidence,review};
 }
 async function submitProof(i){
   if(!i.guildId)return i.editReply('Use /liberar no servidor Collins Store.');
@@ -242,10 +330,10 @@ async function submitProof(i){
   if(await hasApprovedProof(pool,i.user.id,BUCKET))
     return i.editReply('✅ Seu comprovante já foi aprovado. Use /meu-acesso para conferir o cargo e os canais.');
   const recent=await getRecentPendingRequest(i.user.id);
-  if(recent)return i.editReply('⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto antes de substituir o print; somente a equipe pode aprovar.');
+  if(recent)return i.editReply('⏳ Seu pedido #'+recent+' já está pendente. O bot está analisando automaticamente. Aguarde um minuto para substituir a imagem; não precisa usar /revisar.');
   const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
   if(proof.duplicate)return i.editReply('⚠️ Esta imagem já foi usada em outro pedido. Envie um print novo.');
-  return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence)]});
+  return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence,proof.review)]});
 }
 
 client.once('ready',()=>{
@@ -253,6 +341,8 @@ client.once('ready',()=>{
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
+    setInterval(runOldReview,60000).unref();
+    void runOldReview();
   })().catch(e=>console.error('Falha na inicialização do painel:',e.message));
 });
 // Para prints enviados diretamente ao #liberar-acesso, é preciso ativar
@@ -273,10 +363,10 @@ if(watchImages){
       );
       if(!image)return reply({content:'⚠️ Envie um print PNG, JPEG ou WebP de até 5 MB.'});
       const recent=await getRecentPendingRequest(message.author.id);
-      if(recent)return reply({content:'⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto para substituir o print. A aprovação depende da equipe.'});
+      if(recent)return reply({content:'⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto para substituir o print. O bot concluirá a análise automaticamente.'});
       const created=await createProofRequest(message.author.id,image);
       if(created.duplicate)return reply({content:'⚠️ Esse print já foi usado em outro pedido. Envie uma imagem nova.'});
-      return reply({embeds:[proofEmbed(created.id,created.evidence)]});
+      return reply({embeds:[proofEmbed(created.id,created.evidence,created.review)]});
     }catch(e){
       console.warn('Falha no checker de print:',e.code||e.message);
       await reply({content:'⚠️ Não consegui processar a foto agora. Use /liberar com a imagem ou avise a equipe.'})
@@ -346,27 +436,27 @@ client.on('interactionCreate',async i=>{
       return i.editReply(await deliver(i.user.id));
     }
     if(name==='pendentes'){
-      const q=await pool.query("SELECT id,discord_user,image_url,visual_check,visual_evidence FROM keyfree_private.requests WHERE status='pending' AND bucket='external_fivem' ORDER BY id LIMIT 15");
+      const q=await pool.query("SELECT id,discord_user,image_url,status,visual_check,visual_evidence FROM keyfree_private.requests WHERE bucket='external_fivem' ORDER BY id DESC LIMIT 15");
       return i.editReply(q.rowCount?q.rows.map(r=>{
         const e=r.visual_evidence||{};
         const context=[e.language?'idioma '+String(e.language).slice(0,18):'',
           e.channel_identity?identityLabel(e.channel_identity):'',
           e.button_text?'botão '+String(e.button_text).replace(/[@<>]/g,' ').slice(0,50):'']
           .filter(Boolean).join(' | ');
-        return '#'+r.id+' • <@'+r.discord_user+'> • '+visualStatusLabel(r.visual_check)+
+        return '#'+r.id+' • <@'+r.discord_user+'> • '+(r.status==='approved'?'✅ Liberado':r.status==='rejected'?'❌ Não liberado':'⏳ Processando')+' • '+visualStatusLabel(r.visual_check)+
           (context?'\n'+context:'')+'\n'+r.image_url;
-      }).join('\n').slice(0,1900):'Nenhum comprovante pendente.');
+      }).join('\n').slice(0,1900):'Nenhum comprovante registrado.');
     }
     if(name==='revisar'){
       const id=i.options.getString('id'),decision=i.options.getString('decisao');
       if(!/^\d{1,15}$/.test(id)||!['approved','rejected'].includes(decision))throw Error('Pedido inválido.');
       const q=await pool.query("SELECT discord_user,status FROM keyfree_private.requests WHERE id=$1 AND bucket='external_fivem'",[id]);
-      if(!q.rowCount||q.rows[0].status!=='pending')return i.editReply('Pedido inexistente ou já revisado.');
+      if(!q.rowCount||!['pending','rejected'].includes(q.rows[0].status))return i.editReply('Pedido inexistente ou já aprovado.');
       const userId=q.rows[0].discord_user;
       if(decision==='approved'){
         // Sem cargo atribuído não registrar aprovação.
         await grantAccess(userId);
-        const result=await pool.query("UPDATE keyfree_private.requests SET status='approved',resolved_at=now() WHERE id=$1 AND status='pending' AND bucket='external_fivem' RETURNING id",[id]);
+        const result=await pool.query("UPDATE keyfree_private.requests SET status='approved',resolved_at=now() WHERE id=$1 AND status IN ('pending','rejected') AND bucket='external_fivem' RETURNING id",[id]);
         if(!result.rowCount)return i.editReply('Cargo liberado; pedido já revisado por outro moderador.');
         try{
           const user=await client.users.fetch(userId);

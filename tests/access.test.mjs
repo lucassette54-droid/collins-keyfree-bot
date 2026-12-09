@@ -63,5 +63,5 @@ test('apenas comprovante aprovado e resolvido libera acesso no banco',async()=>{
   assert.ok(calls[0].sql.includes('resolved_at IS NOT NULL'));
   assert.deepEqual(calls[0].params,['123456789012345678','external_fivem']);
   assert.match(VERIFICATION_REQUIRED_MESSAGE,/ACESSO NEGADO/);
-  assert.match(VERIFICATION_REQUIRED_MESSAGE,/print ainda não foi aprovado/);
+  assert.match(VERIFICATION_REQUIRED_MESSAGE,/comprovante ainda não foi aceito/);
 });

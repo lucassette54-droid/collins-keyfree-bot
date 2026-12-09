@@ -24,9 +24,9 @@ test('print repetido ou arquivo não suportado tem resposta explícita',async()=
 test('novo print substitui somente pedido pendente e impede OCR antigo de sobrescrever',async()=>{
   const source=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
   assert.ok(source.includes('visual_checked_at=NULL'));
-  assert.ok(source.includes("WHERE id=$3 AND proof_hash=$4 AND status='pending'"));
+  assert.ok(source.includes("WHERE id=$4 AND discord_user=$5 AND proof_hash=$6 AND status='pending'"));
   assert.ok(source.includes("if(e.code==='23505')return {duplicate:true}"));
   assert.ok(source.includes('hasApprovedProof(pool,message.author.id,BUCKET)'));
-  assert.ok(source.includes('A aprovação depende da equipe'));
+  assert.ok(source.includes('O bot concluirá a análise automaticamente'));
   assert.ok(!source.includes('if(created)await message.reply'));
 });
