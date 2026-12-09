@@ -87,7 +87,7 @@ export async function claim(pool,user,cipher,bucket='external_fivem'){
   try{
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[user]);
-    const current=await c.query(`SELECT s.cipher,c.expires_at,GREATEST(c.next_at,c.expires_at + interval '2 hours') AS next_at,
+    const current=await c.query(`SELECT s.cipher,c.expires_at,GREATEST(c.next_at,c.issued_at + interval '2 hours') AS next_at,
       (l.id IS NOT NULL AND l.revoked_at IS NULL AND (l.expires_at IS NULL OR l.expires_at>now())) AS usable,
       ${CATEGORY_SQL} AS bucket
       FROM keyfree_private.claims c JOIN keyfree_private.stock s ON s.license_id=c.license_id
@@ -115,7 +115,7 @@ export async function claim(pool,user,cipher,bucket='external_fivem'){
       WHERE id=$1 RETURNING expires_at`,[row.license_id]);
     await c.query('UPDATE keyfree_private.stock SET issued_to=$1,issued_at=now() WHERE license_id=$2',[user,row.license_id]);
     await c.query(`INSERT INTO keyfree_private.claims(discord_user,license_id,issued_at,expires_at,next_at)
-      VALUES($1,$2,now(),now()+interval '1 hour',now()+interval '3 hours')
+      VALUES($1,$2,now(),now()+interval '1 hour',now()+interval '2 hours')
       ON CONFLICT(discord_user) DO UPDATE SET license_id=excluded.license_id,issued_at=excluded.issued_at,
       expires_at=excluded.expires_at,next_at=excluded.next_at`,[user,row.license_id]);
     await c.query('COMMIT');return {kind:'new',key,bucket,expiresAt:dates.rows[0].expires_at};
