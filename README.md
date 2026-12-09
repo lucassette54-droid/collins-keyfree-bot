@@ -39,7 +39,7 @@ O pacote de OCR e o motor WebAssembly podem baixar os modelos de idioma pela int
 - /painel: mantém um botão **Gerar Key Free External**.
 - /key: gera key se o usuário tiver cargo e acesso aos dois canais.
 
-Cada key dura uma hora. Outra pode ser gerada duas horas depois da emissão anterior, ou seja, uma hora após o vencimento normal.
+Cada key dura **1 hora a partir da ativação/cadastro no FiveM**, não da entrega. O cooldown de 2 horas conta da emissão e não encurta a validade da key.
 
 ## Segurança e privacidade
 
@@ -67,7 +67,7 @@ Sem os quatro requisitos, o botão de geração e `/key` retornam **ACESSO NEGAD
 
 Uma proteção adicional em PostgreSQL impede que processos antigos emitam novas keys para usuários sem aprovação: há gatilhos em `keyfree_private.stock` e `keyfree_private.claims`. Instalações existentes precisam executar `migrations/20261209_verified_claim_and_resend_limit.sql` (migração já aplicada no Supabase conectado).
 
-**Cliques repetidos não enviam novamente a key ativa.** Se o usuário já recebeu uma key, o botão informa que ela continua válida. Para recuperar uma DM perdida, procure a equipe. Novas keys seguem com validade de **1 hora** e intervalo de **2 horas** a partir da geração anterior.
+**Cliques repetidos não enviam novamente a key ativa.** Se o usuário já recebeu uma key, o botão informa que ela continua válida. Para recuperar uma DM perdida, procure a equipe. Novas keys seguem com validade de **1 hora após a ativação** e intervalo de **2 horas** a partir da emissão anterior.
 
 Um pedido pode ser aprovado automaticamente quando a leitura OCR é suficientemente clara e o @handle oficial está visível. A imagem **não representa prova real da inscrição**. A equipe ainda pode usar `/revisar` em casos recusados erroneamente. O banco continua exigindo um registro `approved` antes de emitir keys.
 
@@ -120,7 +120,7 @@ As respostas públicas do checker, tanto as análises de imagem quanto o aviso *
 
 ## Mensagens temporárias em todos os canais
 
-Todas as mensagens **normais enviadas pelo Collins Bot** em canais do servidor (inclusive "✅ Sua verificação já foi aprovada", erros e avisos) somem depois de **15 segundos**, não apenas as respostas do OCR. O bot remove mensagens antigas suas até o limite da varredura do histórico ao reiniciar. Mensagens por DM sobre aprovações e recusas também são excluídas após 15 segundos. A key enviada por DM permanece disponível até vencer (no máximo 1 hora) e então também é apagada, desde que o bot continue ligado.
+Todas as mensagens **normais enviadas pelo Collins Bot** em canais do servidor (inclusive "✅ Sua verificação já foi aprovada", erros e avisos) somem depois de **15 segundos**, não apenas as respostas do OCR. O bot remove mensagens antigas suas até o limite da varredura do histórico ao reiniciar. Mensagens por DM sobre aprovações e recusas também são excluídas após 15 segundos. A key enviada por DM permanece disponível enquanto aguarda ativação e é apagada após o vencimento de 1 hora contado da ativação, desde que o bot tenha acesso à DM.
 
 O único post público permanente do bot é o **painel com o botão Gerar Key Free External**, necessário para emitir keys. O print enviado pelo usuário, o cargo, a reação ✅ e os registros no banco permanecem. Respostas de slash commands continuam privadas (ephemeral).
 
@@ -141,3 +141,7 @@ Se um pedido está `approved` no Supabase mas o membro não recebeu mais o cargo
 O checker agora exige, antes de aprovar automaticamente, formato estático PNG/JPEG/WebP reconhecido, @handle oficial, botão **Inscrito**, sinais de interface do YouTube e verificação de reutilização entre contas. Ele compara o SHA-256 dos arquivos e também uma assinatura do conteúdo comprimido da imagem, ignorando metadados. Isso impede reaproveitar exatamente a mesma captura de outra conta, mesmo mudando nome do arquivo ou alguns metadados.
 
 Se o conteúdo textual e o tamanho forem quase iguais aos de outra conta, ou metadados mencionarem ferramentas de edição, o bot **não concede cargo automaticamente** e exige revisão manual. Esses sinais **não provam** adulteração, porque telas do mesmo canal podem ser parecidas e editores também têm usos legítimos. O próprio usuário ainda pode reenviar sua foto. O responsável pode usar `/verificar` ou o menu Discord para aprovar após checagem humana. Fotos sem contexto YouTube ou resultados inconclusivos não liberam o cargo. Capturas estáticas não garantem que a inscrição seja real e nenhum algoritmo consegue detectar toda edição.
+
+## Validade começa na ativação da key, não na entrega
+
+Ao importar a key para o `/stock` e ao entregar por DM, o sistema **não inicia a validade**. A key fica reservada, aguardando o cadastro no sistema FiveM. O trigger `collins_private.activate_license_on_registration` define `expires_at` apenas no primeiro registro; nesse instante começa **1 hora**. Um segundo trigger atualiza a data de vencimento do claim do Discord, preservando o cooldown de **2 horas a partir da entrega**. Keys ainda não ativadas permanecem reservadas e não podem ser recicladas por tempo. A DM da key não será apagada antes da ativação; ela é removida depois do vencimento real pelo processo de limpeza do bot. A migração também corrige reservas antigas ainda sem cadastro, sem alterar licenças já vinculadas a contas.

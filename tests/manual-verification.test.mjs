@@ -179,11 +179,15 @@ test('todas as mensagens públicas do bot, incluindo aviso de já aprovado, expi
   assert.ok(code.includes("await sendTemporaryDM(user,'Comprovante #'+id+' recusado."));
   assert.ok(code.includes("sendTemporaryDM(user,reviewReply(request.id,decision))"));
 });
-test('DM de key permanece até expiração de até uma hora e o painel fica no canal',async()=>{
+test('DM de key espera ativação e só é excluída depois do vencimento real',async()=>{
   const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
-  assert.ok(code.includes("const KEY_DM_MAX_TTL_MS=60*60_000;"));
-  assert.ok(code.includes("await sendTemporaryDM(user,'**Sua Key Free External (FiveM)**"));
-  assert.ok(code.includes("new Date(result.expiresAt).getTime()-Date.now()"));
+  assert.ok(code.includes("const dm=await user.send('**Sua Key Free External (FiveM)**"));
+  assert.ok(code.includes('**Aguardando ativação.**'));
+  assert.ok(code.includes('SET key_dm_message_id=$1,key_dm_channel_id=$2,key_dm_delete_after=NULL'));
+  assert.ok(code.includes("async function cleanupExpiredKeyDMs()"));
+  assert.ok(code.includes("key_dm_delete_after<=now()"));
+  assert.ok(code.includes("await msg.delete();"));
+  assert.ok(code.includes("setInterval(()=>void cleanupExpiredKeyDMs()"));
   assert.ok(code.includes("if(sent.guildId&&isLegacyPanel(sent))return;"));
   assert.ok(code.includes("await ensurePanel().catch("));
   assert.ok(code.includes("GatewayIntentBits.GuildMessages,...(watchImages?[GatewayIntentBits.MessageContent]:[])"));
