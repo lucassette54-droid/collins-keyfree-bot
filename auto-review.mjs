@@ -1,0 +1,29 @@
+// Local OCR can only assess a screenshot's appearance, not a real YouTube subscription.
+// Automatic approvals are explicitly visual-only and require a visible official handle.
+export function decideVisualReview(evidence){
+  const e=evidence||{};
+  const strong=e.status==='visual_match'&&e.state==='subscribed'&&
+    e.channel_identity==='exact_handle'&&Number(e.confidence)>=0.80&&
+    Boolean(String(e.button_text||'').trim())&&e.altered_or_ambiguous!==true;
+  if(strong)return {
+    status:'approved',
+    reason:'Print visualmente compatível: @handle reconhecido e botão de inscrição ativa com leitura nítida. Não é verificação oficial da inscrição.'
+  };
+  if(e.status==='not_subscribed')return {
+    status:'rejected',
+    reason:'O botão da imagem parece indicar que a inscrição ainda não está ativa. Envie outro print mostrando o botão Inscrito.'
+  };
+  if(e.status==='unavailable')return {
+    status:'rejected',
+    reason:'Não foi possível analisar a imagem. Envie novamente um print nítido em PNG, JPG ou WebP.'
+  };
+  return {
+    status:'rejected',
+    reason:'O OCR não conseguiu identificar com segurança o @handle oficial e o botão Inscrito. Envie um print mais nítido e completo.'
+  };
+}
+export function reviewReply(id,review){
+  if(review?.status==='approved')return '✅ Pedido #'+id+' analisado automaticamente. O print foi aceito visualmente e seu cargo foi liberado. Confira #download e #gerar-key-free-external. Uma foto não comprova inscrição real.';
+  if(review?.status==='superseded')return 'ℹ️ Pedido #'+id+' foi atualizado com outra imagem. O bot analisará a versão mais recente.';
+  return '⚠️ Pedido #'+id+' analisado automaticamente, mas não liberado. '+String(review?.reason||'Envie outro print mais nítido.')+' Você pode enviar outra foto em #liberar-acesso; não precisa esperar aprovação manual.';
+}
