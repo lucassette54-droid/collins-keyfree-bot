@@ -97,8 +97,10 @@ test('backup restores pre-batch snapshots while preserving later batch metadata'
  const snapshot={format:'collins-license-snapshot-v1',createdAt:'2026-12-09T00:00:00Z',rows};
  assert.equal(validateBackup(snapshot).keys,1);
  assert.equal(decryptBackup(encryptBackup(snapshot,secret),secret).rows.keys[0].id,4);
+ let insertedKeys=false;
  const m=mock(async sql=>{
-  if(sql.startsWith('SELECT COUNT(*)'))return {rows:[{n:'0'}]};
+  if(sql.startsWith('INSERT INTO '+S+'.keys'))insertedKeys=true;
+  if(sql.startsWith('SELECT COUNT(*)'))return {rows:[{n:sql.includes('.keys')&&insertedKeys?'1':'0'}]};
   return {rows:[],rowCount:1};
  });
  await restoreBackup(m.db,snapshot);
