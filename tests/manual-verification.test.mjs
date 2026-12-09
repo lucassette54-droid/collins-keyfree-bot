@@ -122,7 +122,8 @@ test('verificar aceita número do pedido #16 e também IDs Discord sem confundir
 test('comando manual fica disponível ao dono sem Gerenciar Servidor, mas valida OWNER_ID antes de executar',async()=>{
   const code=await readFile(new URL('../index.mjs',import.meta.url),'utf8');
   const manual=code.slice(code.indexOf("new SlashCommandBuilder().setName('verificar')"),code.indexOf("new SlashCommandBuilder().setName('key')"));
-  assert.ok(!manual.includes('.setDefaultMemberPermissions('));
+  assert.ok(manual.includes('.setDefaultMemberPermissions(null)'));
+  assert.ok(!manual.includes('.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)'));
   assert.ok(code.includes("if(!isOwner(i))return i.reply({content:'Verificação manual exclusiva do proprietário.'"));
   assert.ok(code.includes("['stock','estoque','revisar','verificar','pendentes'"));
   assert.ok(code.includes("if(id.kind==='request')"));

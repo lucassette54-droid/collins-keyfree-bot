@@ -28,11 +28,13 @@ const PANEL_TEXT=[
 const commands=[
   new SlashCommandBuilder().setName('liberar').setDescription('Enviar comprovante para solicitar acesso')
     .addAttachmentOption(o=>o.setName('print').setDescription('Print da inscrição no canal Collins Store').setRequired(true)),
-  // No Discord permission filter: OWNER_ID is checked inside the interaction.
-  // ManageGuild hid the command even from the configured owner without that permission.
+  // Explicitly clear old ManageGuild visibility on Discord re-registration.
+  // OWNER_ID is still validated inside both handlers before any DB or role change.
   new SlashCommandBuilder().setName('verificar').setDescription('Aprovar print por pedido, usuário ou mensagem (só dono)')
+    .setDefaultMemberPermissions(null)
     .addStringOption(o=>o.setName('id').setDescription('Número do pedido ou ID de usuário/mensagem').setRequired(true)),
-  new ContextMenuCommandBuilder().setName('Verificar print').setType(ApplicationCommandType.Message),
+  new ContextMenuCommandBuilder().setName('Verificar print').setType(ApplicationCommandType.Message)
+    .setDefaultMemberPermissions(null),
   new SlashCommandBuilder().setName('key').setDescription('Gerar Key Free External após liberação'),
   new SlashCommandBuilder().setName('resgatar').setDescription('Reenviar por DM uma key ainda válida'),
   new SlashCommandBuilder().setName('stock').setDescription('Importar keys External FiveM (somente dono)')
