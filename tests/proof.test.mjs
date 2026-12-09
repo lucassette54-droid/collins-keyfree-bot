@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {analyzeSubscriptionEvidence,analyzeSubscriptionScreenshot,evaluateOCRText,visualStatusLabel,identityLabel} from '../proof.mjs';
+import {analyzeSubscriptionEvidence,analyzeSubscriptionScreenshot,evaluateOCRText,visualStatusLabel,identityLabel,ocrLanguages} from '../proof.mjs';
 
 const bytes=Buffer.from('mock-png');
 function fakeOCR(text,confidence=92){return async()=>({text,confidence});}
@@ -74,4 +74,19 @@ test('O código no Discord usa OCR offline e restringe keys ao cargo',async()=>{
   assert.ok(code.includes("await grantAccess(userId)"));
   assert.ok(code.includes("if(!await authorized(i.user.id))"));
   assert.ok(!code.includes('OPENAI_API_KEY'));
+});
+
+test('Idiomas para Tesseract são array, não a string eng+por+spa',()=>{
+  const previous=process.env.OCR_LANGUAGES;
+  try{
+    process.env.OCR_LANGUAGES='eng+por+spa';
+    assert.deepEqual(ocrLanguages(),['eng','por','spa']);
+    process.env.OCR_LANGUAGES='por,eng,por,invalid';
+    assert.deepEqual(ocrLanguages(),['por','eng']);
+    process.env.OCR_LANGUAGES='invalid';
+    assert.deepEqual(ocrLanguages(),['eng']);
+  }finally{
+    if(previous===undefined)delete process.env.OCR_LANGUAGES;
+    else process.env.OCR_LANGUAGES=previous;
+  }
 });

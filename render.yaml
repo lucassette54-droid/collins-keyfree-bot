@@ -3,7 +3,7 @@ services:
     name: collins-keyfree-bot
     runtime: node
     plan: free
-    buildCommand: npm ci --ignore-scripts
+    buildCommand: npm ci --ignore-scripts && npm run prepare:ocr
     startCommand: npm start
     healthCheckPath: /health
     envVars:

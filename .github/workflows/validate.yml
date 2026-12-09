@@ -13,6 +13,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm run prepare:ocr
       - run: node --check core.mjs
       - run: node --check index.mjs
       - run: npm test

@@ -4,7 +4,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCounts,reserveResend} from './core.mjs';
 import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from './access.mjs';
-import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel} from './proof.mjs';
+import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel,warmLocalOCR} from './proof.mjs';
 import {decideVisualReview,reviewReply} from './auto-review.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
@@ -209,13 +209,13 @@ async function analyzeWithDeadline(bytes,mimeType){
   try{
     return await Promise.race([
       analyzeSubscriptionEvidence({bytes,mimeType}),
-      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('OCR_TIMEOUT')),30000);})
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('OCR_TIMEOUT')),90000);})
     ]);
   }catch(err){
     console.warn('OCR indisponível ou esgotado:',err.code||err.message);
     return {status:'unavailable',state:'unknown',channel_identity:'weak_or_missing',
       language:'indeterminado',confidence:0,button_text:'',needs_manual_review:false,
-      reason:'Leitura não concluída em 30 segundos. Envie outra imagem.',engine:'ocr_local'};
+      reason:'Leitura não concluída em 90 segundos. Envie outra imagem.',engine:'ocr_local'};
   }finally{clearTimeout(timer);}
 }
 async function completeVisualReview({id,userId,hash,evidence}){
@@ -338,6 +338,8 @@ async function submitProof(i){
 
 client.once('ready',()=>{
   console.log('Bot conectado como '+client.user.tag);
+  void warmLocalOCR().then(()=>console.log('OCR local inicializado.'))
+    .catch(err=>console.warn('OCR local não inicializou:',err?.message||String(err)));
   (async()=>{
     await configureAccessChannels().catch(e=>console.warn('Ajuste de permissões necessário:',e.message));
     await ensurePanel().catch(e=>console.error('Falha ao atualizar painel:',e.message));
