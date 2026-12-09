@@ -37,7 +37,7 @@ async function ensureButtonPanel(){
   if(!channel.permissionsFor(client.user)?.has(PermissionFlagsBits.ReadMessageHistory))throw Error('Bot precisa da permissão Ver histórico de mensagens no canal do botão');
   let before, panel;
   for(;;){const messages=await channel.messages.fetch({limit:100,...(before?{before}:{})}); if(!messages.size)break; panel=messages.find(m=>m.author.id===client.user.id && m.components.some(row=>row.components.some(component=>component.customId===BUTTON_ID))); if(panel)break; before=messages.last().id;}
-  const payload={content:'**Gerar key Collins**\nEnvie seu print no canal <#'+CHANNEL_ID+'> usando /key. Após aprovação, clique no botão para resgatar sua key. Cada key dura 1 hora; a próxima fica disponível 2 horas após o vencimento.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(BUTTON_ID).setLabel('Gerar key').setStyle(ButtonStyle.Primary))]};
+  const payload={content:'**Gerar key Collins**\nEnvie seu print no canal <#'+CHANNEL_ID+'> usando /key. Após a aprovação manual, a key será enviada automaticamente por DM, se houver estoque. Se sua DM estiver bloqueada, libere mensagens privadas e use /resgatar. Cada key dura 1 hora; a próxima fica disponível 2 horas após o vencimento.',components:[new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(BUTTON_ID).setLabel('Gerar key').setStyle(ButtonStyle.Primary))]};
   if(panel)await panel.edit(payload);else await channel.send(payload); await db.query('COMMIT'); console.log('Painel de geração pronto.');
  }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
 }
@@ -51,7 +51,7 @@ client.on('interactionCreate',async i=>{
    const limits=await pool.query("SELECT GREATEST(next_at,expires_at + interval '2 hours') AS next_at FROM keyfree_private.claims WHERE discord_user=$1",[i.user.id]);
    if(limits.rowCount && new Date(limits.rows[0].next_at)>new Date())return i.editReply('Você poderá gerar outra key <t:'+Math.floor(new Date(limits.rows[0].next_at).getTime()/1000)+':R>.');
    const approved=await pool.query("SELECT id FROM keyfree_private.requests WHERE discord_user=$1 AND status='approved' AND resolved_at>now()-interval '15 minutes' ORDER BY id DESC LIMIT 1",[i.user.id]);
-   if(!approved.rowCount)return i.editReply('Envie seu print com /key no canal <#'+CHANNEL_ID+'> e aguarde a aprovação.');
+   if(!approved.rowCount)return i.editReply('Envie seu print com /key no canal <#'+CHANNEL_ID+'> e aguarde a revisão manual.');
    const message=await deliver(i.user.id);
    if(message.startsWith('Key enviada'))await pool.query("UPDATE keyfree_private.requests SET status='consumed' WHERE id=$1 AND status='approved'",[approved.rows[0].id]);
    return i.editReply(message);
