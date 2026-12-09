@@ -56,7 +56,7 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
         -- Only an unexpired key claim prevents return to stock.
         -- The user's next_at cooldown is independent and must stay in claims.
         EXISTS(SELECT 1 FROM keyfree_private.claims c WHERE c.license_id=l.id
-          AND c.expires_at>now()) AS active_claim
+          AND l.expires_at>now()) AS active_claim
         FROM collins_private.licenses l WHERE l.key_hash=$1 FOR UPDATE OF l`,[keyHash(key)]);
       if(!r.rowCount){result.unknown++;continue;}
       const lic=r.rows[0];
@@ -79,8 +79,9 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
             AND EXISTS(SELECT 1 FROM collins_private.licenses l WHERE l.id=s.license_id
               AND l.revoked_at IS NULL AND l.expires_at<=now())
             AND NOT EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=s.license_id)
-            AND NOT EXISTS(SELECT 1 FROM keyfree_private.claims c WHERE c.license_id=s.license_id
-              AND c.expires_at>now())
+            AND NOT EXISTS(SELECT 1 FROM keyfree_private.claims c
+              JOIN collins_private.licenses l2 ON l2.id=c.license_id
+              WHERE c.license_id=s.license_id AND l2.expires_at>now())
           RETURNING license_id`,[lic.id,cipher.seal(key)]);
         if(!restored.rowCount){result.cooling++;continue;}
         const expiry=await db.query(`UPDATE collins_private.licenses
@@ -92,8 +93,15 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
       // An expired license absent from stock is not automatically reactivated.
       if(lic.license_expired){result.expiredUnstocked++;continue;}
       const inserted=await db.query('INSERT INTO keyfree_private.stock(license_id,cipher) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING license_id',[lic.id,cipher.seal(key)]);
-      if(inserted.rowCount){result.added++;result.byCategory[bucket]++;}
-      else result.alreadyStocked++;
+      if(inserted.rowCount){
+        const reset=await db.query(`UPDATE collins_private.licenses
+          SET expires_at=NULL,duration_interval=interval '1 hour'
+          WHERE id=$1 AND revoked_at IS NULL
+            AND NOT EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=$1)
+          RETURNING id`,[lic.id]);
+        if(reset.rowCount!==1)throw Error('Não foi possível preparar a key para ativação.');
+        result.added++;result.byCategory[bucket]++;
+      }else result.alreadyStocked++;
     }
     await db.query('COMMIT');return result;
   }catch(e){await db.query('ROLLBACK');throw e;}finally{db.release();}
@@ -103,7 +111,7 @@ export async function getStockCounts(pool){
   const counts=Object.fromEntries(STOCK_CATEGORIES.map(c=>[c.id,{available:0,issued:0}]));
   const r=await pool.query(`SELECT ${CATEGORY_SQL} AS bucket,
     count(*) FILTER(WHERE s.issued_to IS NULL AND l.revoked_at IS NULL
-      AND (l.expires_at IS NULL OR l.expires_at>now())
+      AND l.expires_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=l.id)) AS available,
     count(*) FILTER(WHERE s.issued_to IS NOT NULL) AS issued
     FROM keyfree_private.stock s JOIN collins_private.licenses l ON l.id=s.license_id GROUP BY 1`);
@@ -120,50 +128,56 @@ export async function claim(pool,user,cipher,bucket='external_fivem'){
   try{
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[user]);
-    const current=await c.query(`SELECT s.cipher,c.expires_at,GREATEST(c.next_at,c.issued_at + interval '2 hours') AS next_at,
-      (l.id IS NOT NULL AND l.revoked_at IS NULL AND (l.expires_at IS NULL OR l.expires_at>now())) AS usable,
+    const current=await c.query(`SELECT s.cipher,l.expires_at AS activated_expires_at,GREATEST(c.next_at,c.issued_at + interval '2 hours') AS next_at,
+      (l.id IS NOT NULL AND l.revoked_at IS NULL AND s.issued_to=c.discord_user AND (l.expires_at IS NULL OR l.expires_at>now())) AS usable,
       ${CATEGORY_SQL} AS bucket
       FROM keyfree_private.claims c JOIN keyfree_private.stock s ON s.license_id=c.license_id
       LEFT JOIN collins_private.licenses l ON l.id=c.license_id
       WHERE c.discord_user=$1 FOR UPDATE OF c`,[user]);
     if(current.rowCount){
       const row=current.rows[0];
-      if(row.usable&&new Date(row.expires_at)>new Date()){
-        if(row.bucket!==bucket){await c.query('COMMIT');return {kind:'active_other',bucket:row.bucket,expiresAt:row.expires_at};}
+      if(row.usable&&row.activated_expires_at===null){
+        await c.query('COMMIT');return {kind:'pending_activation',bucket:row.bucket};
+      }
+      if(row.usable&&new Date(row.activated_expires_at)>new Date()){
+        if(row.bucket!==bucket){await c.query('COMMIT');return {kind:'active_other',bucket:row.bucket,expiresAt:row.activated_expires_at};}
         const key=cipher.open(row.cipher);await c.query('COMMIT');
-        return {kind:'existing',key,bucket,expiresAt:row.expires_at};
+        return {kind:'existing',key,bucket,expiresAt:row.activated_expires_at};
       }
       if(new Date(row.next_at)>new Date()){await c.query('COMMIT');return {kind:'cooldown',nextAt:row.next_at};}
     }
     const stock=await c.query(`SELECT s.license_id,s.cipher FROM keyfree_private.stock s
       JOIN collins_private.licenses l ON l.id=s.license_id
       WHERE s.issued_to IS NULL AND l.revoked_at IS NULL
-      AND (l.expires_at IS NULL OR l.expires_at>now())
+      AND l.expires_at IS NULL
       AND ${CATEGORY_SQL}=$1
       AND NOT EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=l.id)
       ORDER BY s.added_at FOR UPDATE OF s,l SKIP LOCKED LIMIT 1`,[bucket]);
     if(!stock.rowCount){await c.query('COMMIT');return {kind:'empty'};}
     const row=stock.rows[0],key=cipher.open(row.cipher);
-    const dates=await c.query(`UPDATE collins_private.licenses SET expires_at=now()+interval '1 hour'
-      WHERE id=$1 RETURNING expires_at`,[row.license_id]);
+    const prepared=await c.query(`UPDATE collins_private.licenses SET expires_at=NULL,duration_interval=interval '1 hour'
+      WHERE id=$1 AND revoked_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM collins_private.accounts a WHERE a.license_id=$1)
+      RETURNING id`,[row.license_id]);
+    if(prepared.rowCount!==1)throw Error('Licença indisponível para emissão.');
     await c.query('UPDATE keyfree_private.stock SET issued_to=$1,issued_at=now() WHERE license_id=$2',[user,row.license_id]);
     await c.query(`INSERT INTO keyfree_private.claims(discord_user,license_id,issued_at,expires_at,next_at)
-      VALUES($1,$2,now(),now()+interval '1 hour',now()+interval '2 hours')
+      VALUES($1,$2,now(),'infinity'::timestamptz,now()+interval '2 hours')
       ON CONFLICT(discord_user) DO UPDATE SET license_id=excluded.license_id,issued_at=excluded.issued_at,
       expires_at=excluded.expires_at,next_at=excluded.next_at`,[user,row.license_id]);
-    await c.query('COMMIT');return {kind:'new',key,bucket,expiresAt:dates.rows[0].expires_at};
+    await c.query('COMMIT');return {kind:'new',key,bucket,expiresAt:null};
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 
 export async function recover(pool,user,cipher){
-  const r=await pool.query(`SELECT s.cipher,c.expires_at,${CATEGORY_SQL} AS bucket
+  const r=await pool.query(`SELECT s.cipher,l.expires_at,${CATEGORY_SQL} AS bucket
     FROM keyfree_private.claims c
     JOIN keyfree_private.stock s ON s.license_id=c.license_id
     JOIN collins_private.licenses l ON l.id=c.license_id
-    WHERE c.discord_user=$1 AND c.expires_at>now() AND l.revoked_at IS NULL
+    WHERE c.discord_user=$1 AND s.issued_to=$1 AND l.revoked_at IS NULL
       AND (l.expires_at IS NULL OR l.expires_at>now())`,[user]);
   if(!r.rowCount||!isCategory(r.rows[0].bucket))return null;
-  return {kind:'existing',key:cipher.open(r.rows[0].cipher),bucket:r.rows[0].bucket,expiresAt:r.rows[0].expires_at};
+  return {kind:r.rows[0].expires_at?'existing':'pending_activation',key:cipher.open(r.rows[0].cipher),bucket:r.rows[0].bucket,expiresAt:r.rows[0].expires_at};
 }
 
 /**
