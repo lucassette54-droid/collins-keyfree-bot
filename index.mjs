@@ -37,7 +37,7 @@ const commands=[
     .addStringOption(o=>o.setName('id').setDescription('ID do pedido').setRequired(true))
     .addStringOption(o=>o.setName('decisao').setDescription('Aprovar ou recusar').setRequired(true)
       .addChoices({name:'Aprovar',value:'approved'},{name:'Recusar',value:'rejected'})),
-  new SlashCommandBuilder().setName('pendentes').setDescription('Listar comprovantes pendentes (somente dono)'),
+  new SlashCommandBuilder().setName('pendentes').setDescription('Consultar resultados de prints antigos e atuais (somente dono)'),
   new SlashCommandBuilder().setName('painel').setDescription('Atualizar o painel de geração (somente dono)'),
   new SlashCommandBuilder().setName('configurar-acesso').setDescription('Configurar o cargo nos canais (somente dono)'),
   new SlashCommandBuilder().setName('meu-acesso').setDescription('Diagnosticar cargo e visibilidade dos canais'),
@@ -103,7 +103,7 @@ async function grantAccess(userId){
   const [bot,member]=await Promise.all([guild.members.fetchMe(),guild.members.fetch(userId)]);
   if(!bot.permissions.has(PermissionFlagsBits.ManageRoles))throw Error('O bot precisa de Gerenciar Cargos.');
   if(bot.roles.highest.comparePositionTo(role)<=0)throw Error('Coloque o cargo do bot acima do cargo de acesso.');
-  if(!member.roles.cache.has(role.id))await member.roles.add(role,'Comprovante aprovado pela equipe Collins.');
+  if(!member.roles.cache.has(role.id))await member.roles.add(role,'Comprovante aceito no sistema Collins.');
 }
 async function configureAccessChannels(){
   const {guild,role,channel}=await accessContext();
@@ -330,7 +330,7 @@ async function submitProof(i){
   if(await hasApprovedProof(pool,i.user.id,BUCKET))
     return i.editReply('✅ Seu comprovante já foi aprovado. Use /meu-acesso para conferir o cargo e os canais.');
   const recent=await getRecentPendingRequest(i.user.id);
-  if(recent)return i.editReply('⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto antes de substituir o print; somente a equipe pode aprovar.');
+  if(recent)return i.editReply('⏳ Seu pedido #'+recent+' já está pendente. O bot está analisando automaticamente. Aguarde um minuto para substituir a imagem; não precisa usar /revisar.');
   const proof=await createProofRequest(i.user.id,i.options.getAttachment('print'));
   if(proof.duplicate)return i.editReply('⚠️ Esta imagem já foi usada em outro pedido. Envie um print novo.');
   return i.editReply({embeds:[proofEmbed(proof.id,proof.evidence,proof.review)]});
@@ -363,7 +363,7 @@ if(watchImages){
       );
       if(!image)return reply({content:'⚠️ Envie um print PNG, JPEG ou WebP de até 5 MB.'});
       const recent=await getRecentPendingRequest(message.author.id);
-      if(recent)return reply({content:'⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto para substituir o print. A aprovação depende da equipe.'});
+      if(recent)return reply({content:'⏳ Seu pedido #'+recent+' já está pendente. Aguarde um minuto para substituir o print. O bot concluirá a análise automaticamente.'});
       const created=await createProofRequest(message.author.id,image);
       if(created.duplicate)return reply({content:'⚠️ Esse print já foi usado em outro pedido. Envie uma imagem nova.'});
       return reply({embeds:[proofEmbed(created.id,created.evidence,created.review)]});
