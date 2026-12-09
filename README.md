@@ -73,3 +73,13 @@ Uma proteção adicional em PostgreSQL impede que processos antigos emitam novas
 Um pedido só muda para aprovado quando a equipe executa `/revisar`. A leitura do print por OCR, mesmo exibindo verde, não representa aprovação real da inscrição. Não aceite o cargo como única prova.
 
 O banco foi protegido antes do deploy do bot. Se o Render ainda estiver rodando código antigo, ele poderá exibir uma mensagem de erro genérica diante de tentativas bloqueadas, mas o banco não permitirá a nova emissão sem aprovação.
+
+## Correção: print enviado e bot não responde
+
+Se já existe um pedido `pending` no Supabase, novas imagens agora recebem uma resposta. O bot informa o **número do pedido** quando o usuário tenta reenviar no intervalo de 1 minuto. Depois desse intervalo, pode **substituir o print no mesmo pedido** e executar uma nova leitura OCR, sem duplicar solicitações. A imagem antiga não pode sobrescrever o resultado da nova análise se ambas forem processadas simultaneamente.
+
+Arquivos inválidos, prints reutilizados por outras solicitações e erros de OCR também geram uma resposta explicativa no canal quando o bot tem permissão de enviar mensagens.
+
+O usuário deve enviar PNG/JPEG/WebP com até 5 MB no #liberar-acesso. Para mensagens comuns, habilite Message Content Intent no aplicativo Discord e `WATCH_CHANNEL_IMAGES=true` no Render. Se nada for respondido, confirme o deploy do último commit, o status do bot, as permissões **Ver canal / Enviar mensagens / Ver histórico** e os logs do Render.
+
+**Importante:** um print com o texto Inscrito não comprova uma inscrição real. A análise automática apenas auxilia a equipe. O proprietário pode conferir o pedido com `/pendentes` e, após revisar o print, decidir por `/revisar id:1 decisao:Aprovar` (com o número real do pedido). Nenhuma key é liberada sem aprovação registrada.
