@@ -97,3 +97,16 @@ A partir desta revisão, **nenhum print deve ficar indefinidamente parado em sta
 7. O comando `/pendentes` apresenta os últimos 15 resultados, e o proprietário pode corrigir uma rejeição com `/revisar`.
 
 **Limites:** a leitura é local e gratuita por imagem, mas limitada pelos recursos do Render. O texto do botão pode ser forjado e o sistema não confirma a inscrição real no YouTube. Se o bot estiver offline ou o Render não estiver usando o commit atualizado, o processamento automático não funciona. O bot precisa de permissão **Gerenciar Cargos**, posição de cargo adequada, `WATCH_CHANNEL_IMAGES=true` e Message Content Intent ativada.
+
+## Aprovação manual pelo dono
+
+- **Na imagem**: clique com o botão direito na mensagem original da pessoa em **#liberar-acesso** → **Apps** → **Verificar print**. Somente o proprietário configurado no `OWNER_ID` pode aprovar.
+- **Pelo ID**: use `/verificar id:<ID do usuário ou mensagem>` dentro do servidor. Uma mensagem encontrada em #liberar-acesso valida a própria foto; um ID de usuário usa o comprovante mais recente da pessoa.
+- Se o watcher estiver desligado, o menu de contexto pode registrar a imagem válida antes de aprovar. Não aceita mensagens sem imagem.
+- O bot atribui o **cargo**, grava `approved` no banco, reage com ✅ no print e responde na própria mensagem. Sem acesso à mensagem antiga, informa que não foi possível marcá-la.
+- Não entrega key diretamente. A pessoa ainda precisa passar pelas regras do botão de geração, duração e cooldown.
+- Para marcar a imagem o bot precisa de **Ver canal**, **Ler histórico**, **Enviar mensagens** e **Adicionar reações**. Para aprovar precisa de **Gerenciar Cargos** e cargo acima do cargo liberado.
+
+### OCR automático
+
+O OCR tenta ler página completa, texto esparso e regiões do cabeçalho. Se não reconhecer canal e botão, retorna como inconclusivo para revisão manual; não declara que a foto é falsa. Nenhum OCR de screenshot garante 100% de acerto, e uma imagem não comprova a inscrição real diretamente com o YouTube.

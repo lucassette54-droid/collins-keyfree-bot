@@ -19,11 +19,11 @@ export function decideVisualReview(evidence){
   };
   return {
     status:'rejected',
-    reason:'Não foi possível reconhecer os dois elementos: @handle do canal e botão Inscrito. Envie uma captura que mostre o cabeçalho do canal e o botão ao mesmo tempo.'
+    reason:'OCR inconclusivo: não foi possível confirmar os dois elementos. O proprietário pode clicar com o botão direito na imagem > Apps > Verificar print ou usar /verificar com o ID da mensagem/conta.'
   };
 }
 export function reviewReply(id,review){
   if(review?.status==='approved')return '✅ Pedido #'+id+' analisado automaticamente. O print foi aceito visualmente e seu cargo foi liberado. Confira #download e #gerar-key-free-external. Uma foto não comprova inscrição real.';
   if(review?.status==='superseded')return 'ℹ️ Pedido #'+id+' foi atualizado com outra imagem. O bot analisará a versão mais recente.';
-  return '⚠️ Pedido #'+id+' analisado automaticamente, mas não liberado. '+String(review?.reason||'Envie outro print mais nítido.')+' Você pode enviar outra foto em #liberar-acesso; não precisa esperar aprovação manual.';
+  return '⚠️ Pedido #'+id+' analisado automaticamente, mas não liberado. '+String(review?.reason||'Envie outro print para nova análise.')+' Você também pode enviar outra foto em #liberar-acesso.';
 }

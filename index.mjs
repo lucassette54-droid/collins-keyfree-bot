@@ -1,4 +1,4 @@
-import {Client,GatewayIntentBits,SlashCommandBuilder,MessageFlags,REST,Routes,ActionRowBuilder,ButtonBuilder,ButtonStyle,PermissionFlagsBits,EmbedBuilder} from 'discord.js';
+import {Client,GatewayIntentBits,SlashCommandBuilder,ContextMenuCommandBuilder,ApplicationCommandType,MessageFlags,REST,Routes,ActionRowBuilder,ButtonBuilder,ButtonStyle,PermissionFlagsBits,EmbedBuilder} from 'discord.js';
 import pg from 'pg';
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -6,6 +6,7 @@ import {OWNER_ID,parseStockInput,cipherTools,addStock,claim,recover,getStockCoun
 import {hasRequiredDiscordAccess,hasApprovedProof,ACCESS_DENIED_MESSAGE,VERIFICATION_REQUIRED_MESSAGE} from './access.mjs';
 import {analyzeSubscriptionEvidence,visualStatusLabel,identityLabel,warmLocalOCR} from './proof.mjs';
 import {decideVisualReview,reviewReply} from './auto-review.mjs';
+import {isDiscordId,proofAttachment,sourceFromMessage,sameDiscordAttachment,approveStoredRequest} from './manual-verification.mjs';
 
 const {DISCORD_TOKEN,DATABASE_URL,STOCK_ENCRYPTION_KEY,WATCH_CHANNEL_IMAGES='false'}=process.env;
 if(!DISCORD_TOKEN||!DATABASE_URL||!STOCK_ENCRYPTION_KEY)throw Error('Configure DISCORD_TOKEN, DATABASE_URL e STOCK_ENCRYPTION_KEY.');
@@ -27,6 +28,10 @@ const PANEL_TEXT=[
 const commands=[
   new SlashCommandBuilder().setName('liberar').setDescription('Enviar comprovante para solicitar acesso')
     .addAttachmentOption(o=>o.setName('print').setDescription('Print da inscrição no canal Collins Store').setRequired(true)),
+  new SlashCommandBuilder().setName('verificar').setDescription('Aprovar print pelo ID da conta ou mensagem (somente dono)')
+    .addStringOption(o=>o.setName('id').setDescription('ID do usuário ou mensagem com o print').setRequired(true)),
+  new ContextMenuCommandBuilder().setName('Verificar print').setType(ApplicationCommandType.Message)
+    .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild),
   new SlashCommandBuilder().setName('key').setDescription('Gerar Key Free External após liberação'),
   new SlashCommandBuilder().setName('resgatar').setDescription('Reenviar por DM uma key ainda válida'),
   new SlashCommandBuilder().setName('stock').setDescription('Importar keys External FiveM (somente dono)')
@@ -175,7 +180,8 @@ async function ensurePanel(){
 }
 function proofEmbed(id,evidence,review){
   const e=typeof evidence==='string'?{status:evidence}:evidence||{status:'unavailable'};
-  const green=review?.status==='approved',red=review?.status==='rejected';
+  const green=review?.status==='approved',red=review?.status==='rejected'&&e.status==='not_subscribed';
+  const inconclusive=review?.status==='rejected'&&!red;
   const safe=text=>String(text||'').replace(/[@<>`]/g,' ').trim();
   const context=[];
   if(e.language&&e.language!=='indeterminado')context.push('**Idioma detectado:** '+safe(e.language).slice(0,30));
@@ -189,7 +195,7 @@ function proofEmbed(id,evidence,review){
   if(Number(e.review_passes)>1)context.push('**Tentativas de leitura:** '+Number(e.review_passes)+' modos de OCR.');
   return new EmbedBuilder()
     .setColor(green?0x22c55e:red?0xdc2626:0xf59e0b)
-    .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':red?'⚠️ PRINT NÃO ACEITO':'⏳ PROCESSANDO IMAGEM')
+    .setTitle(green?'✅ PRINT ACEITO AUTOMATICAMENTE':red?'❌ INSCRIÇÃO NÃO IDENTIFICADA':inconclusive?'⚠️ OCR INCONCLUSIVO - REVISÃO MANUAL':'⏳ PROCESSANDO IMAGEM')
     .setDescription([
       '**Pedido #'+id+'**',visualStatusLabel(e.status),
       ...context,
@@ -271,8 +277,10 @@ async function reviewStoredPending(){
         button_text:'',needs_manual_review:false,engine:'ocr_local'};
       console.warn('Não foi possível reler o pedido #'+request.id+':',err.code||err.message);
     }
+    // Preserve the source message for eventual manual review and checkmark.
+    evidence={...evidence,...sourceMetadata(request.visual_evidence)};
     // Preserve a one-time retry marker even when old Discord links expire.
-    evidence.ocr_revision='sparse_v2';
+    evidence.ocr_revision='focused_v3';
     const decision=await completeVisualReview({
       id:request.id,userId:request.discord_user,hash:request.proof_hash,evidence
     });
@@ -324,24 +332,127 @@ async function runOldReview(){
   finally{oldReviewBusy=false;}
 }
 
-async function createProofRequest(userId,attachment){
+function sourceMetadata(value){
+  const e=value&&typeof value==='object'?value:{};
+  return isDiscordId(e.source_message_id)&&isDiscordId(e.source_channel_id)
+    ?{source_message_id:e.source_message_id,source_channel_id:e.source_channel_id}
+    :{};
+}
+async function proofChannelForGuild(){
+  const {guild}=await accessContext();
+  const channels=await guild.channels.fetch();
+  const channelsFound=[...channels.values()].filter(c=>c?.name==='liberar-acesso'&&c.isTextBased()&&c.messages);
+  if(channelsFound.length!==1)throw Error('Preciso de exatamente um canal #liberar-acesso no servidor.');
+  return channelsFound[0];
+}
+async function originalMessageForRequest(request,channel){
+  const metadata=sourceMetadata(request.visual_evidence);
+  if(metadata.source_message_id&&metadata.source_channel_id===channel.id){
+    const msg=await channel.messages.fetch(metadata.source_message_id).catch(()=>null);
+    if(msg?.author?.id===request.discord_user&&proofAttachment(msg))return msg;
+  }
+  // Legacy OCR requests did not save source IDs; inspect recent channel history.
+  const recent=await channel.messages.fetch({limit:100}).catch(()=>null);
+  const proofPath=request.image_url;
+  return recent?.find(msg=>msg.author?.id===request.discord_user&&
+    [...(msg.attachments?.values()||[])].some(a=>sameDiscordAttachment(a.url,proofPath)))||null;
+}
+async function markApprovedMessage(message,requestId,manual){
+  if(!message)return false;
+  let marked=false;
+  try{await message.react('✅');marked=true;}
+  catch(err){console.warn('Sem permissão para reagir ao print:',err?.message||String(err));}
+  if(manual){
+    try{
+      await message.reply({
+        content:'✅ **PRINT APROVADO MANUALMENTE** • Pedido #'+requestId+
+          '\nCargo de acesso liberado. Confira #download e #gerar-key-free-external.',
+        allowedMentions:{repliedUser:false,parse:[]}
+      });
+    }catch(err){console.warn('Sem permissão para responder ao print aprovado:',err?.message||String(err));}
+  }
+  return marked;
+}
+async function approveStoredProof(requestId,reviewerId,sourceMessage=null){
+  return approveStoredRequest({
+    pool,requestId,reviewerId,bucket:BUCKET,grantAccess,
+    source:sourceMessage?sourceFromMessage(sourceMessage):{}
+  });
+}
+async function manuallyApproveMessage(message,reviewerId){
+  const channel=await proofChannelForGuild();
+  if(message?.channelId!==channel.id||message.guildId!==channel.guild.id||message.author?.bot)
+    throw Error('Clique na mensagem original de uma pessoa em #liberar-acesso.');
+  const attachment=proofAttachment(message);
+  if(!attachment)throw Error('A mensagem precisa conter uma imagem PNG, JPG ou WebP de até 5 MB.');
+  const userId=message.author.id,source=sourceFromMessage(message);
+  let q=await pool.query(
+    "SELECT id FROM keyfree_private.requests "+
+    "WHERE discord_user=$1 AND bucket=$2 AND (visual_evidence->>'source_message_id'=$3 OR image_url=$4) "+
+    "ORDER BY created_at DESC,id DESC LIMIT 1",
+    [userId,BUCKET,message.id,attachment.url]
+  );
+  let requestId=q.rows[0]?.id;
+  if(!requestId){
+    // The owner can verify even a photo sent while the watcher was offline.
+    // Create a real stored proof, but do not run or bypass the authorization guard.
+    const bytes=await attachmentBytes(attachment,5*1024*1024,['image/png','image/jpeg','image/webp']);
+    const hash=crypto.createHash('sha256').update(bytes).digest('hex');
+    q=await pool.query(
+      "INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket,visual_evidence) "+
+      "VALUES($1,$2,$3,$4,$5::jsonb) "+
+      "ON CONFLICT (discord_user) WHERE status='pending' "+
+      "DO UPDATE SET image_url=excluded.image_url,proof_hash=excluded.proof_hash,"+
+      "created_at=now(),visual_check='unavailable',visual_checked_at=NULL,visual_evidence=excluded.visual_evidence "+
+      "RETURNING id",
+      [userId,attachment.url,hash,BUCKET,JSON.stringify(source)]
+    );
+    requestId=q.rows[0].id;
+  }
+  const result=await approveStoredProof(requestId,reviewerId,message);
+  await markApprovedMessage(message,result.id,!result.wasApproved);
+  return result.wasApproved?'✅ O pedido #'+result.id+' já estava aprovado. Cargo conferido.':
+    '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'> e print marcado.';
+}
+async function manuallyApproveById(rawId,reviewerId){
+  if(!isDiscordId(rawId))throw Error('Informe um ID de usuário ou mensagem válido do Discord.');
+  const channel=await proofChannelForGuild();
+  const message=await channel.messages.fetch(rawId).catch(()=>null);
+  if(message)return manuallyApproveMessage(message,reviewerId);
+  const q=await pool.query(
+    "SELECT id,discord_user,image_url,visual_evidence FROM keyfree_private.requests "+
+    "WHERE discord_user=$1 AND bucket=$2 ORDER BY created_at DESC,id DESC LIMIT 1",
+    [rawId,BUCKET]
+  );
+  if(!q.rowCount)throw Error('ID não corresponde a uma mensagem acessível ou usuário com print registrado.');
+  const request=q.rows[0];
+  const original=await originalMessageForRequest(request,channel);
+  const result=await approveStoredProof(request.id,reviewerId,original);
+  if(original)await markApprovedMessage(original,result.id,!result.wasApproved);
+  return '✅ Pedido #'+result.id+' aprovado manualmente. Cargo liberado para <@'+result.userId+'>.'+
+    (original?' Print original marcado com ✅.':' Não foi possível localizar o print original para reagir.');
+}
+
+async function createProofRequest(userId,attachment,message=null){
   const mimeType=(attachment?.contentType||'').split(';')[0].toLowerCase();
   const proof=await attachmentBytes(attachment,5*1024*1024,['image/png','image/jpeg','image/webp']);
   const hash=crypto.createHash('sha256').update(proof).digest('hex');
   // A previously submitted screenshot is allowed to be analyzed again.
-  // Only one in-flight request per user; a newer submission replaces the pending image.
+  // Store the original Discord message reference so both manual and auto review
+  // can react to the actual image, without adding exposed database columns.
+  const source=message?sourceFromMessage(message):{};
   const created=await pool.query(
-    `INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket)
-     VALUES($1,$2,$3,'external_fivem')
+    `INSERT INTO keyfree_private.requests(discord_user,image_url,proof_hash,bucket,visual_evidence)
+     VALUES($1,$2,$3,'external_fivem',$4::jsonb)
      ON CONFLICT (discord_user) WHERE status='pending'
      DO UPDATE SET image_url=excluded.image_url,proof_hash=excluded.proof_hash,
        created_at=now(),visual_check='unavailable',visual_checked_at=NULL,
-       visual_evidence='{}'::jsonb
+       visual_evidence=excluded.visual_evidence
      RETURNING id`,
-    [userId,attachment.url,hash]
+    [userId,attachment.url,hash,JSON.stringify(source)]
   );
   const id=created.rows[0].id;
-  const evidence=await analyzeWithDeadline(proof,mimeType);
+  const evidence={...await analyzeWithDeadline(proof,mimeType),...source};
   const review=await completeVisualReview({id,userId,hash,evidence});
   return {id,evidence,review};
 }
@@ -385,7 +496,8 @@ if(watchImages){
         a.size<=5*1024*1024
       );
       if(!image)return reply({content:'⚠️ Envie um print PNG, JPEG ou WebP de até 5 MB.'});
-      const created=await createProofRequest(message.author.id,image);
+      const created=await createProofRequest(message.author.id,image,message);
+      if(created.review.status==='approved')await markApprovedMessage(message,created.id,false);
       return reply({embeds:[proofEmbed(created.id,created.evidence,created.review)]});
     }catch(e){
       console.warn('Falha no checker de print:',e.code||e.message);
@@ -395,6 +507,14 @@ if(watchImages){
   });
 }
 client.on('interactionCreate',async i=>{
+  if(i.isMessageContextMenuCommand()){
+    if(i.commandName!=='Verificar print')return;
+    if(!isOwner(i))return i.reply({content:'Verificação manual exclusiva do proprietário.',flags:MessageFlags.Ephemeral});
+    await i.deferReply({flags:MessageFlags.Ephemeral});
+    try{return i.editReply(await manuallyApproveMessage(i.targetMessage,i.user.id));}
+    catch(err){console.error('Falha na verificação manual:',err?.message||String(err));
+      return i.editReply('Não foi possível aprovar: '+String(err?.message||err).slice(0,250));}
+  }
   if(i.isButton()){
     if(i.customId!==GENERATE_BUTTON_ID&&!i.customId.startsWith('collins_choose_'))return;
     if(i.channelId!==GENERATE_CHANNEL_ID)
@@ -410,7 +530,7 @@ client.on('interactionCreate',async i=>{
   }
   if(!i.isChatInputCommand())return;
   const name=i.commandName;
-  if(['stock','estoque','revisar','pendentes','painel','configurar-acesso','corrigir-meu-acesso'].includes(name)&&!isOwner(i))
+  if(['stock','estoque','revisar','verificar','pendentes','painel','configurar-acesso','corrigir-meu-acesso'].includes(name)&&!isOwner(i))
     return i.reply({content:'Comando exclusivo do proprietário.',flags:MessageFlags.Ephemeral});
   if(name==='stock'&&i.guildId)
     return i.reply({content:'Use /stock no privado do bot.',flags:MessageFlags.Ephemeral});
@@ -443,6 +563,12 @@ client.on('interactionCreate',async i=>{
       if(await hasApprovedProof(pool,i.user.id,BUCKET))await grantAccess(i.user.id);
       return i.editReply((await accessDiagnostics(i.user.id)).text);
     }
+    if(name==='verificar'){
+      if(!i.guildId)throw Error('Use /verificar no servidor Collins Store.');
+      const {guild}=await accessContext();
+      if(i.guildId!==guild.id)throw Error('Use /verificar no servidor Collins Store.');
+      return i.editReply(await manuallyApproveById(i.options.getString('id'),i.user.id));
+    }
     if(name==='liberar')return submitProof(i);
     if(name==='key'||name==='resgatar'){
       if(!await authorized(i.user.id))
@@ -470,22 +596,21 @@ client.on('interactionCreate',async i=>{
     if(name==='revisar'){
       const id=i.options.getString('id'),decision=i.options.getString('decisao');
       if(!/^\d{1,15}$/.test(id)||!['approved','rejected'].includes(decision))throw Error('Pedido inválido.');
-      const q=await pool.query("SELECT discord_user,status FROM keyfree_private.requests WHERE id=$1 AND bucket='external_fivem'",[id]);
+      const q=await pool.query("SELECT discord_user,status,image_url,visual_evidence FROM keyfree_private.requests WHERE id=$1 AND bucket='external_fivem'",[id]);
       if(!q.rowCount||!['pending','rejected'].includes(q.rows[0].status))return i.editReply('Pedido inexistente ou já aprovado.');
       const userId=q.rows[0].discord_user;
       if(decision==='approved'){
-        // Sem cargo atribuído não registrar aprovação.
-        await grantAccess(userId);
-        const result=await pool.query("UPDATE keyfree_private.requests SET status='approved',resolved_at=now() WHERE id=$1 AND status IN ('pending','rejected') AND bucket='external_fivem' RETURNING id",[id]);
-        if(!result.rowCount)return i.editReply('Cargo liberado; pedido já revisado por outro moderador.');
+        const approved=await approveStoredProof(id,i.user.id);
+        const channel=await proofChannelForGuild();
+        const original=await originalMessageForRequest({
+          discord_user:userId,image_url:q.rows[0].image_url,visual_evidence:q.rows[0].visual_evidence
+        },channel);
+        if(original)await markApprovedMessage(original,id,!approved.wasApproved);
         try{
           const user=await client.users.fetch(userId);
-          await user.send({embeds:[
-            new EmbedBuilder().setColor(0x22c55e).setTitle('✅ ACESSO APROVADO PELA EQUIPE')
-            .setDescription('Seu comprovante foi aprovado pela equipe Collins. O cargo de acesso foi liberado. Agora você pode usar #download e #gerar-key-free-external. Clique em **Gerar Key Free External** para receber a key.')
-          ]});
+          await user.send('✅ Seu print foi aprovado manualmente pela equipe Collins. Cargo liberado em #download e #gerar-key-free-external.');
         }catch{}
-        return i.editReply('Comprovante #'+id+' aprovado. Cargo <@&'+ACCESS_ROLE_ID+'> atribuído a <@'+userId+'>.');
+        return i.editReply('✅ Comprovante #'+id+' aprovado. Cargo <@&'+ACCESS_ROLE_ID+'> atribuído a <@'+userId+'>.');
       }
       await pool.query("UPDATE keyfree_private.requests SET status='rejected',resolved_at=now() WHERE id=$1 AND status='pending' AND bucket='external_fivem'",[id]);
       try{const user=await client.users.fetch(userId);await user.send('Comprovante #'+id+' recusado. Fale com a equipe.');}catch{}
@@ -504,7 +629,8 @@ const check=await pool.query("SELECT to_regclass('keyfree_private.stock') AS sto
 if(!check.rows[0]?.stock)throw Error('Esquema do bot ainda não instalado.');
 await client.login(DISCORD_TOKEN);
 const rest=new REST({version:'10'}).setToken(DISCORD_TOKEN);
-for(const cmd of commands)await rest.post(Routes.applicationCommands(client.user.id),{body:cmd});
+// Bulk overwrite keeps slash and right-click commands synced, without duplicate registrations.
+await rest.put(Routes.applicationCommands(client.user.id),{body:commands});
 const keepAlive=async()=>{
   try{const r=await fetch('https://collins-keyfree-bot.onrender.com/health',{signal:AbortSignal.timeout(15000)});
     console.log('Verificação periódica:',r.status);
