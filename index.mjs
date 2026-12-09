@@ -296,6 +296,13 @@ async function retryRecentOcrFailures(){
           AND r.visual_evidence->>'auto_review'='true'
           AND COALESCE(r.visual_evidence->>'ocr_revision','')<>'focused_v3'
           AND abs(extract(epoch FROM (r.resolved_at-r.visual_checked_at)))<1
+          -- Only retry the newest request for each person. Reopening several old
+          -- requests at once violates the one-pending-per-user unique index.
+          AND NOT EXISTS (
+            SELECT 1 FROM keyfree_private.requests AS newer
+             WHERE newer.discord_user=r.discord_user AND newer.bucket=r.bucket
+               AND (newer.created_at,newer.id)>(r.created_at,r.id)
+          )
           AND NOT EXISTS (
             SELECT 1 FROM keyfree_private.requests AS current
              WHERE current.discord_user=r.discord_user
