@@ -1,0 +1,27 @@
+name: Lock free OCR dependency
+on:
+  push:
+    branches:
+      - feat/offline-ocr-discord-print-no-paid-api-2026-12-09
+    paths:
+      - package.json
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Lock free OCR dependencies"
+            git push
+          fi
