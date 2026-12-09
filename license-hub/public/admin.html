@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+
+<!-- saved from url=(0046)https://collins-key-service.onrender.com/admin -->
+<html lang="pt-BR"><head><meta content="text/html; charset=utf-8" http-equiv="Content-Type"/>
+<meta content="width=device-width,initial-scale=1" name="viewport"/>
+<title>Collins — Licenças</title>
+
+
+
+<link href="/admin.css" rel="stylesheet"/><script defer="" src="/admin.js"></script><meta content="no-referrer" name="referrer"/></head>
+<body>
+<div class="app">
+<aside class="sidebar">
+<div class="brand"><span class="brand-icon">C</span><div><strong>COLLINS</strong><small>CONTROL CENTER</small></div></div>
+<div class="nav-label">WORKSPACE</div>
+<a class="nav active" href="#licencas">◈  Remote / Roblox</a>
+<a class="nav" href="#freefire"><span>◈</span> Free Fire</a>
+<a class="nav" href="#fivem">◈  FiveM Internal</a>
+<a class="nav" href="#external">◈  FiveM External</a>
+<a class="nav" href="#resets"><span>↻</span> Pedidos HWID <b class="nav-count" id="reset-nav-count">0</b></a>
+<a class="nav" href="#nova"><span>＋</span> Gerar keys</a>
+<div class="side-bottom"><span class="live-dot"></span> Serviço de licenças <b>ÁREA ADMINISTRATIVA</b></div>
+</aside>
+<main>
+<header class="top">
+<div><div class="eyebrow">COLLINS / ADMINISTRAÇÃO</div><h1>Suas licenças<span>.</span></h1><p>Gerencie acessos, dispositivos e prazos em um só lugar.</p></div>
+<div class="top-actions"><button class="button danger" id="delete-all">Excluir keys (somente não vinculadas)</button><button class="button ghost" id="logout">Sair</button><a class="button primary" href="#nova">＋ Nova key</a></div>
+</header><p id="scope-note">Cada produto tem suas próprias keys, contas e logins. O administrador usa este painel central.</p>
+<section class="card auth" id="auth">
+<div><div class="eyebrow">ÁREA RESTRITA</div><h2>Acesso administrativo</h2><p>Insira seu token para visualizar e administrar as keys.</p></div>
+<div class="auth-fields"><input autocomplete="off" id="token" placeholder="Token administrativo" type="password"/><button class="button primary" id="connect">Conectar</button></div>
+</section>
+<div class="status" id="status" role="status"></div>
+<section class="metrics">
+<article class="metric"><span>TOTAL DE KEYS</span><strong id="total">0</strong><small>Licenças cadastradas</small></article>
+<article class="metric"><span>ATIVAS</span><strong id="active">0</strong><small>Prontas para uso</small></article>
+<article class="metric"><span>VINCULADAS</span><strong id="bound">0</strong><small>Contas cadastradas</small></article>
+<article class="metric"><span>PEDIDOS HWID</span><strong id="pending">0</strong><small>Aguardando decisão</small></article>
+</section>
+<div class="section-head product-title"><h2>Roblox</h2><button class="button danger small" id="delete-roblox">Excluir keys (somente não vinculadas)</button></div><div class="columns">
+<section class="card list-card" id="licencas">
+<div class="section-head"><div><h2>Keys Remote / Roblox</h2><p>Key real, identificação e conta vinculada</p></div><button class="button ghost small" id="refresh">↻ Atualizar</button></div>
+<div class="filters"><select aria-label="Filtro adicional" id="advanced-filter"><option value="all">Todas as licenças</option><option value="expired">Expiradas</option><option value="revoked">Banidas</option><option value="unbound">Sem conta</option><option value="bound">Com conta</option><option value="hwid-bound">Com HWID</option><option value="hwid-free">Conta sem HWID</option><option value="soon">Vencem em 7 dias</option><option value="month">Vencem em 30 dias</option><option value="never">Sem vencimento</option><option value="recoverable">Key recuperável</option><option value="legacy">Key antiga sem texto</option><option value="used">Com login registrado</option><option value="unused">Sem login registrado</option><option value="roblox">Produto Roblox</option><option value="fivem">Produto FiveM</option><option value="freefire">Produto Free Fire</option><option value="external">Produto Collins External</option></select><select aria-label="Ordenar" id="advanced-sort"><option value="id-desc">Mais recentes</option><option value="id-asc">Mais antigas</option><option value="expiry-asc">Vencimento próximo</option><option value="expiry-desc">Vencimento distante</option><option value="label">Identificação A–Z</option><option value="user">Usuário A–Z</option><option value="login">Último login</option></select><button class="button ghost small" id="export-visible" type="button">Exportar CSV filtrado</button></div>
+<div class="filters"><input id="search" placeholder="Buscar key, identificação, usuário ou ID" type="search"/><select id="filter"><option value="all">Todos os status</option><option value="active">Ativas</option><option value="blocked">Bloqueadas</option><option value="bound">Vinculadas</option></select></div>
+<div class="filters"><button class="button ghost small" id="select-visible" type="button">Selecionar visíveis</button><button class="button ghost small" id="clear-selection" type="button">Limpar seleção</button><span id="selection-count">0 selecionadas</span><select aria-label="Ação para selecionadas" id="bulk-operation"><option value="extend">Adicionar horas</option><option value="delete">Excluir selecionadas</option><option value="revoke">Banir</option><option value="unban">Desbanir</option><option value="reset-device">Liberar HWID</option><option value="rename">Alterar identificação</option><option value="set-expiry">Definir vencimento</option><option value="no-expiry">Remover vencimento</option><option value="clear-specs">Limpar especificações</option></select><button class="button ghost small" id="bulk-run" type="button">Aplicar às selecionadas</button></div>
+<div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty">Nenhuma licença encontrada.</div></div>
+</section>
+<section class="card create-card" id="nova">
+<div class="create-icon">✦</div><div class="eyebrow">NOVO ACESSO</div><h2>Gerar keys Remote / Roblox</h2><p>As novas keys usam o padrão <code>COLL-XXXXXXXXXXXXXXXXXXXXXXXX</code>.</p>
+<form id="create"><label>QUANTIDADE<input id="count" max="10000" min="1" required="" type="number" value="1"/></label><label>IDENTIFICAÇÃO<input id="label" maxlength="100" placeholder="Ex.: cliente" required=""/></label><label>VALIDADE<input id="days" max="87600" min="1" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit"><option value="days">Dias</option><option value="hours">Horas</option></select></label><button class="button primary wide">Gerar keys <span>↗</span></button></form>
+<div class="notice">A key fica cifrada no banco e pode ser exibida novamente apenas neste painel.</div>
+<output id="newkey"></output><button class="button ghost wide hidden" id="copy" type="button">Copiar key</button>
+</section>
+</div>
+<section class="card reset-card" id="freefire"><div class="section-head"><h2>Keys Free Fire</h2><button class="button danger small" id="delete-freefire">Excluir keys (somente não vinculadas)</button></div><p>Licenças do aplicativo Free Fire, separadas dos demais produtos.</p><form class="batch-form" id="create-freefire"><input aria-label="Quantidade" id="count-freefire" max="10000" min="1" required="" type="number" value="1"/><input id="label-freefire" maxlength="100" placeholder="Identificação"/><input aria-label="Validade" id="days-freefire" max="87600" min="1" placeholder="Validade" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit-freefire"><option value="days">Dias</option><option value="hours">Horas</option></select><button class="button primary">Gerar keys Free Fire</button></form><output id="newkeys-freefire"></output><button class="button ghost hidden" id="copy-freefire">Copiar keys</button><div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows-freefire"></tbody></table><div class="empty" hidden="" id="empty-freefire">Nenhuma key Free Fire.</div></div></section>
+<section class="card reset-card" id="external"><div class="section-head"><h2>Keys FiveM External</h2><button class="button danger small" id="delete-external">Excluir keys (somente não vinculadas)</button></div><p>Licenças do aplicativo Collins External, separadas dos demais produtos. A validade começa na geração.</p><form class="batch-form" id="create-external"><input aria-label="Quantidade" id="count-external" max="10000" min="1" required="" type="number" value="1"/><input id="label-external" maxlength="100" placeholder="Identificação"/><input aria-label="Validade" id="days-external" max="87600" min="1" placeholder="Validade" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit-external"><option value="days">Dias</option><option value="hours">Horas</option></select><button class="button primary">Gerar keys Collins External</button></form><output id="newkeys-external"></output><button class="button ghost hidden" id="copy-external">Copiar keys</button><div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows-external"></tbody></table><div class="empty" hidden="" id="empty-external">Nenhuma key Collins External.</div></div></section>
+<section class="card reset-card" id="fivem"><div class="section-head"><h2>Keys FiveM Internal</h2><button class="button danger small" id="delete-fivem">Excluir keys (somente não vinculadas)</button></div><p>Licenças separadas para o loader.</p><form class="batch-form" id="create-fivem"><input aria-label="Quantidade" id="count-fivem" max="10000" min="1" required="" type="number" value="1"/><input id="label-fivem" maxlength="100" placeholder="Identificação"/><input aria-label="Validade" id="days-fivem" max="87600" min="1" placeholder="Validade" required="" type="number" value="30"/><select aria-label="Unidade de validade" id="unit-fivem"><option value="days">Dias</option><option value="hours">Horas</option></select><button class="button primary">Gerar keys FiveM Internal</button></form><output id="newkeys-fivem"></output><button class="button ghost" id="copy-fivem">Copiar keys</button><div class="tablewrap"><table><thead><tr><th>KEY / IDENTIFICAÇÃO</th><th>CONTA</th><th>VALIDADE</th><th>STATUS</th><th></th></tr></thead><tbody id="rows-fivem"></tbody></table><div class="empty" hidden="" id="empty-fivem">Nenhuma key FiveM.</div></div></section><section class="card reset-card" id="resets">
+<div class="section-head"><div><h2>Pedidos de reset de HWID</h2><p>Solicitações feitas por contas vinculadas em um novo computador</p></div><select id="reset-filter"><option value="pending">Pendentes</option><option value="all">Todos</option><option value="approved">Aprovados</option><option value="rejected">Recusados</option></select></div>
+<div class="reset-list" id="reset-list"><div class="empty">Nenhum pedido neste filtro.</div></div>
+</section>
+</main>
+</div>
+
+</body></html>
