@@ -40,12 +40,19 @@ export async function approveStoredRequest({pool,requestId,bucket,reviewerId,gra
   try{
     await db.query('BEGIN');transaction=true;
     const q=await db.query(
-      "SELECT id,discord_user,status,visual_evidence,image_url FROM keyfree_private.requests WHERE id=$1 AND bucket=$2 FOR UPDATE",
+      "SELECT id,discord_user,status,visual_evidence,image_url,proof_hash FROM keyfree_private.requests WHERE id=$1 AND bucket=$2 FOR UPDATE",
       [requestId,bucket]
     );
     const request=q.rows[0];
     if(!request||!['pending','rejected','approved'].includes(request.status))
       throw Error('Pedido não encontrado ou não pode ser aprovado.');
+    // Confirmed cross-account clones cannot bypass the automatic check via /verificar.
+    const duplicate=await db.query(
+      "SELECT 1 FROM keyfree_private.requests WHERE bucket=$1 AND discord_user<>$2 "+
+      "AND (proof_hash=$3 OR ($4<>'' AND visual_evidence->>'image_content_hash'=$4)) LIMIT 1",
+      [bucket,request.discord_user,request.proof_hash,request.visual_evidence?.image_content_hash||'']
+    );
+    if(duplicate.rowCount)throw Error('Print idêntico já utilizado por outra conta. A liberação foi bloqueada.');
     // Grant the Discord role FIRST. Never claim DB approval if role assignment failed.
     await grantAccess(request.discord_user);
     const metadata=Object.keys(source).length?source:{

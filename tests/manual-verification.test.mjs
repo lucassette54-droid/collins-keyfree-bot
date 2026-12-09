@@ -202,3 +202,11 @@ test('limpeza periódica garante deleção mesmo se o temporizador do Render for
   assert.ok(source.includes("isPermanent:isLegacyPanel"));
   assert.ok(source.includes("ttlMs:PROOF_REPLY_TTL_MS"));
 });
+
+test('manual não ignora a checagem de reutilização exata de outras contas',async()=>{
+  const s=await readFile(new URL('../manual-verification.mjs',import.meta.url),'utf8');
+  assert.ok(s.includes('AND discord_user<>$2'));
+  assert.ok(s.includes('proof_hash=$3'));
+  assert.ok(s.includes("visual_evidence->>'image_content_hash'=$4"));
+  assert.ok(s.indexOf("if(duplicate.rowCount)throw Error(")<s.indexOf("await grantAccess(request.discord_user);"));
+});

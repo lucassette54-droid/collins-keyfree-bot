@@ -1,5 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {describeOCRContext} from './proof-security.mjs';
 
 // Offline OCR: no paid AI/API token. A screenshot never proves real YouTube subscription.
 // Language packs are loaded by Tesseract.js on first use and may use hosting bandwidth/CPU.
@@ -239,7 +240,8 @@ export async function analyzeSubscriptionEvidence({
     if(!recognized||typeof recognized.text!=='string'||!recognized.text.trim())
       return fallback('Não consegui ler texto no print.');
     const result=evaluateOCRText(recognized);
-    return {...result,review_passes:Math.max(1,Math.min(3,Number(recognized.passes)||1)),ocr_revision:'focused_v4'};
+    const context=describeOCRContext(recognized.text);
+    return {...result,...context,review_passes:Math.max(1,Math.min(3,Number(recognized.passes)||1)),ocr_revision:'focused_v4'};
   }catch(err){
     console.warn('Falha no OCR local:',err?.message||String(err));
     return fallback('OCR indisponível ou sobrecarregado. Reenvie o print após a recuperação do serviço.');
