@@ -88,6 +88,9 @@ export async function addStock(pool,keys,cipher,expectedBucket=null){
           SET expires_at=NULL WHERE id=$1 AND revoked_at IS NULL AND expires_at<=now()
           RETURNING id`,[lic.id]);
         if(expiry.rowCount!==1)throw Error('A licença mudou durante a reposição; transação cancelada.');
+        // Preserve the previous user's cooldown, but expire the old DM.
+        await db.query(`UPDATE keyfree_private.claims SET key_dm_delete_after=now()
+          WHERE license_id=$1 AND key_dm_message_id IS NOT NULL`,[lic.id]);
         result.restored++;result.byCategory[bucket]++;continue;
       }
       // An expired license absent from stock is not automatically reactivated.
@@ -165,7 +168,7 @@ export async function claim(pool,user,cipher,bucket='external_fivem'){
       VALUES($1,$2,now(),'infinity'::timestamptz,now()+interval '2 hours')
       ON CONFLICT(discord_user) DO UPDATE SET license_id=excluded.license_id,issued_at=excluded.issued_at,
       expires_at=excluded.expires_at,next_at=excluded.next_at`,[user,row.license_id]);
-    await c.query('COMMIT');return {kind:'new',key,bucket,expiresAt:null};
+    await c.query('COMMIT');return {kind:'new',key,bucket,licenseId:row.license_id,expiresAt:null};
   }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }
 
