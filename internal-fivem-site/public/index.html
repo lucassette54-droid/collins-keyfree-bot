@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0d12">
+<meta name="description" content="Portal de ativação e login exclusivo Collins Internal FiveM.">
+<title>Collins Internal • Portal de Keys</title>
+<link rel="stylesheet" href="/styles.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="glow glow-one" aria-hidden="true"></div><div class="glow glow-two" aria-hidden="true"></div>
+<div class="shell">
+<header class="header">
+  <div class="brand" aria-label="Collins Internal FiveM"><span class="brand-icon" aria-hidden="true">C</span><span>COLLINS<span class="brand-mark">.</span><small>INTERNAL FIVEM</small></span></div>
+  <span class="environment"><span class="status-dot"></span> AMBIENTE INTERNAL</span>
+</header>
+<main class="layout">
+<section class="intro" aria-labelledby="intro-title">
+  <div class="eyebrow"><span class="eyebrow-line"></span> ACESSO PRIVADO • FIVEM</div>
+  <h1 id="intro-title">Seu acesso.<br><em>Sua identidade.</em><br>Um só lugar.</h1>
+  <p class="intro-copy">Gerencie seu acesso ao <strong>Collins Internal FiveM</strong> com verificação de licença e vínculo ao dispositivo. Keys External não funcionam aqui.</p>
+  <div class="feature-list">
+   <div class="feature"><span class="feature-icon">01</span><div><strong>Licença exclusiva</strong><small>Keys válidas somente para Internal FiveM</small></div></div>
+   <div class="feature"><span class="feature-icon">02</span><div><strong>Proteção por dispositivo</strong><small>Seu cadastro fica vinculado ao loader Internal</small></div></div>
+   <div class="feature"><span class="feature-icon">03</span><div><strong>Validade após ativação</strong><small>A contagem inicia no primeiro cadastro confirmado</small></div></div>
+  </div>
+  <div class="intro-foot">COLLINS STORE <span>•</span> CONEXÃO SEGURA <span>•</span> INTERNAL ONLY</div>
+</section>
+<section class="auth-card" aria-labelledby="form-title">
+  <div class="card-top"><span class="card-label">PORTAL DE AUTENTICAÇÃO</span><span class="shield" aria-label="Servidor Internal">◆ INTERNAL</span></div>
+  <h2 id="form-title">Bem-vindo de volta</h2>
+  <p id="form-subtitle" class="form-intro">Entre na sua conta para consultar sua licença.</p>
+  <div class="tabs" role="tablist" aria-label="Modo de autenticação">
+    <button id="tab-login" class="tab active" type="button" role="tab" aria-selected="true" aria-controls="auth-form">Entrar</button>
+    <button id="tab-register" class="tab" type="button" role="tab" aria-selected="false" aria-controls="auth-form">Ativar key</button>
+  </div>
+  <form id="auth-form" autocomplete="on" novalidate>
+    <div class="field"><label for="username">USUÁRIO</label><input id="username" name="username" autocomplete="username" spellcheck="false" placeholder="seu_usuario" required minlength="3" maxlength="32"></div>
+    <div class="field"><label for="password">SENHA</label><div class="password-row"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Sua senha de acesso" required minlength="10" maxlength="128"><button id="toggle-password" class="pass-toggle" type="button" aria-label="Mostrar senha">Mostrar</button></div></div>
+    <div class="field"><label for="device">HASH DO DISPOSITIVO <span>SHA-256</span></label><input id="device" name="device" spellcheck="false" autocomplete="off" maxlength="64" placeholder="64 caracteres fornecidos pelo loader" required><small class="hint">No loader Internal, este identificador é enviado automaticamente. No navegador, informe o hash exibido pelo aplicativo. Nunca cole o HWID bruto.</small></div>
+    <div id="key-field" class="field hidden"><label for="key">KEY INTERNAL FIVEM</label><input id="key" name="key" autocomplete="off" spellcheck="false" placeholder="INT-XXXXXXXX-XXXXXXXX-..." maxlength="100"><small class="hint">Não aceita keys External FiveM nem Free Fire.</small></div>
+    <div id="notice" role="status" aria-live="polite" class="notice hidden"></div>
+    <button id="submit" class="submit" type="submit"><span id="submit-text">Entrar na conta</span><span class="arrow" aria-hidden="true">↗</span></button>
+  </form>
+  <div id="result" class="result hidden" aria-live="polite"><span class="result-icon">✓</span><div><strong id="result-title">Acesso confirmado</strong><p id="result-detail"></p></div></div>
+  <div class="card-foot"><span>🔒</span> Sua senha e key são verificadas pelo servidor. Não são salvas neste navegador.</div>
+</section>
+</main>
+<footer class="footer"><span>© 2026 Collins Store. Internal FiveM.</span><span>Plataforma independente do External</span></footer>
+</div>
+</body>
+</html>
