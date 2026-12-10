@@ -92,10 +92,10 @@ export async function adminAccountAction(pool,b){
  let username=null,hash=null;
  if(action==='rename'){
   username=String(b.username||'').trim().toLowerCase();
-  if(!/^[a-z0-9_.-]{3,40}$/.test(username))throw new Failure(400,'INVALID_USERNAME','Nome de usuário inválido.');
+  if(!username||username.length>64||/[\u0000-\u001f\u007f]/u.test(username))throw new Failure(400,'INVALID_USERNAME','Informe um nome de usuário de 1 a 64 caracteres, sem caracteres de controle.');
  }
  if(action==='set-password'){
-  if(typeof b.password!=='string'||b.password.length<8||b.password.length>128)throw new Failure(400,'INVALID_PASSWORD','A senha precisa ter de 8 a 128 caracteres.');
+  if(typeof b.password!=='string'||b.password.length<1||b.password.length>128||b.password.includes('\0'))throw new Failure(400,'INVALID_PASSWORD','Informe uma senha de 1 a 128 caracteres.');
   hash=digestPassword(b.password);
  }
  const db=await pool.connect();
