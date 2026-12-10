@@ -208,7 +208,11 @@ function openKey(k){
   actionButton('Definir prazo','clock',()=>askHours(k,'set-expiry')),
   actionButton(k.revoked_at?'Desbanir key':'Banir key',k.revoked_at?'check':'ban',()=>performKeyAction(k,k.revoked_at?'unban':'revoke',{},'Confirmar '+(k.revoked_at?'desbanimento':'banimento')+' desta key?')),
  );
- if(k.username)add(actions,actionButton('Liberar HWID','reload',()=>performKeyAction(k,'reset-device',{},'Liberar o dispositivo vinculado a esta conta?'),'btn-outline'));
+ const resetDeviceButton=actionButton('Resetar dispositivo','reload',()=>performKeyAction(k,'reset-device',{},'Resetar o dispositivo desta key? O HWID atual será liberado, permitindo vincular outro PC no próximo login.'));
+ resetDeviceButton.disabled=!k.hwid_bound;
+ resetDeviceButton.title=k.hwid_bound?'Liberar o dispositivo vinculado a esta key.':'Esta key ainda não tem dispositivo vinculado.';
+ if(k.hwid_bound)resetDeviceButton.classList.add('full');
+ add(actions,resetDeviceButton);
  if(!k.username)add(actions,actionButton('Excluir key','trash',()=>performKeyAction(k,'delete',{},'Excluir DEFINITIVAMENTE esta key não vinculada?','delete'),'btn-outline danger'));
  $('drawer-scrim').classList.remove('hidden');$('detail-drawer').classList.add('is-open');$('detail-drawer').setAttribute('aria-hidden','false');
 }
