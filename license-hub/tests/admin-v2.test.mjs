@@ -72,8 +72,8 @@ test('Account edits are scoped to product and passwords are only stored as hashe
 });
 test('Admin account actions reject invalid names, passwords and unsupported operations',async()=>{
  const db=dbMock(async()=>({rows:[],rowCount:0}));
- await assert.rejects(adminAccountAction(db.pool,{product:'roblox_remote',id:3,action:'rename',username:'bad name'}),e=>e.code==='INVALID_USERNAME');
- await assert.rejects(adminAccountAction(db.pool,{product:'roblox_remote',id:3,action:'set-password',password:'short'}),e=>e.code==='INVALID_PASSWORD');
+ await assert.rejects(adminAccountAction(db.pool,{product:'roblox_remote',id:3,action:'rename',username:'\u0001usuario'}),e=>e.code==='INVALID_USERNAME');
+ await assert.rejects(adminAccountAction(db.pool,{product:'roblox_remote',id:3,action:'set-password',password:''}),e=>e.code==='INVALID_PASSWORD');
  await assert.rejects(adminAccountAction(db.pool,{product:'roblox_remote',id:3,action:'delete'}),e=>e.code==='ACTION_UNSUPPORTED');
  assert.equal(db.queries.length,0);
 });
