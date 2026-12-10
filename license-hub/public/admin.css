@@ -136,6 +136,14 @@ input::placeholder,textarea::placeholder{color:#64748d}input[type=checkbox]{widt
 .status-badge.active{color:#6be3c2;background:#235b4a28;border-color:#457a684c}.status-badge.unactivated{color:#bbabff;background:#6454a623;border-color:#7862b044}.status-badge.revoked{color:#ff8d9d;background:#8b3d4723;border-color:#8b3d4755}.status-badge.expired{color:#f9b37d;background:#ab623124;border-color:#8b653e70}
 .row-actions{display:flex;justify-content:flex-end;gap:5px}.row-actions button{border:1px solid #344259;background:#202a3c;color:#aabbd3;border-radius:8px;width:29px;height:29px;display:grid;place-items:center}
 .row-actions button:hover{background:#333c55;color:white}.row-actions svg{width:14px;height:14px}
+/* Reset de HWID acessível diretamente na linha da key, em todas as abas de produtos. */
+.row-actions .quick-device-reset{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:142px;width:auto;max-width:none;padding:0 10px;border-color:#58736d;background:#17332d;color:#a4f3d9;font-size:10px;letter-spacing:0;font-weight:750;white-space:nowrap}
+.row-actions .quick-device-reset:hover:not(:disabled){background:#235348;border-color:#71cdb6;color:#fff}
+.row-actions .quick-device-reset:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.row-actions .quick-device-reset svg{flex:none;width:13px;height:13px}
+.keys-usage-note{display:block;color:#8b9bb3;font-size:10px;line-height:1.5;margin-top:4px;max-width:540px}
+.data-table:has(.quick-device-reset){min-width:1020px}
+
 .table-bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:15px 24px;border-top:1px solid #283348;color:#8192a9;font-size:11px}.pagination{display:flex;align-items:center;gap:12px;color:#b7c5d7}.pagination .icon-button{width:29px;height:29px;border-radius:8px}
 .empty-state{text-align:center;padding:60px 16px;color:#8294ad}.empty-icon{width:59px;height:59px;background:#8572de24;border:1px solid #8a74d348;color:#b5a0ff;display:grid;place-items:center;margin:0 auto 12px;border-radius:19px}.empty-icon svg{width:27px;height:27px}
 .empty-state h3{font-size:16px;color:#e9edf7;margin:0 0 4px}.empty-state p{font-size:12px;margin:0 0 20px}
