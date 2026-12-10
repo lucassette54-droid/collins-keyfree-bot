@@ -38,18 +38,29 @@ function checkProd(p){if(!validProduct(p))throw new Failure(400,'PRODUCT_REQUIRE
 function checkAdminConfig(){if(!process.env.ADMIN_TOKEN||process.env.ADMIN_TOKEN.length<32||!process.env.ADMIN_SESSION_SECRET||process.env.ADMIN_SESSION_SECRET.length<32)throw new Failure(503,'ADMIN_NOT_CONFIGURED','Configure os segredos do administrador no Render.');}
 function maskErr(e){const safe=e instanceof Failure;return {status:safe?e.status:500,body:{ok:false,error:safe?e.code:'INTERNAL_ERROR',message:safe?e.message:'Erro interno. Confira a configuração do servidor.'}};}
 async function audit(pool,p,id,act,details={}){await pool.query(`INSERT INTO ${SCHEMA}.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)`,[p,id||null,act,JSON.stringify(details)]);}
+async function resetLinkedDevice(db,accountId,mode='switch'){
+ if(!['switch','reuse'].includes(mode))throw new Failure(400,'INVALID_RESET_MODE','Selecione troca de PC ou liberação do PC anterior.');
+ const q=await db.query(`UPDATE ${SCHEMA}.accounts SET
+   blocked_hwid_hash=CASE WHEN $2='switch' THEN COALESCE(hwid_hash,blocked_hwid_hash) ELSE NULL END,
+   hwid_hash=NULL,device_reset_at=now(),session_generation=session_generation+1
+   WHERE id=$1 RETURNING (hwid_hash IS NOT NULL) AS hwid_bound,
+   (blocked_hwid_hash IS NOT NULL) AS awaiting_new_device,device_reset_at,session_generation`,[accountId,mode]);
+ if(!q.rowCount)throw new Failure(404,'ACCOUNT_NOT_FOUND');
+ const row=q.rows[0];
+ return {hwidBound:false,awaitingNewDevice:!!row.awaiting_new_device,resetAt:row.device_reset_at,sessionsInvalidated:true,mode};
+}
 export async function adminAction(pool,b){
  const product=checkProd(b.product),id=Number(b.id),action=String(b.action||'');
  if(!Number.isSafeInteger(id)||id<1)throw new Failure(400,'INVALID_ID');
  const db=await pool.connect();try{
   await db.query('BEGIN');
   const r=await db.query(`SELECT k.id,k.product,k.expires_at,k.revoked_at,k.activated_at,k.duration_seconds,a.id AS account_id FROM ${SCHEMA}.keys k LEFT JOIN ${SCHEMA}.accounts a ON a.key_id=k.id WHERE k.id=$1 AND k.product=$2 FOR UPDATE OF k`,[id,product]);
-  if(!r.rowCount)throw new Failure(404,'NOT_FOUND');const row=r.rows[0];
+  if(!r.rowCount)throw new Failure(404,'NOT_FOUND');const row=r.rows[0];let deviceResult=null;
   if(action==='revoke')await db.query(`UPDATE ${SCHEMA}.keys SET revoked_at=now() WHERE id=$1`,[id]);
   else if(action==='unban')await db.query(`UPDATE ${SCHEMA}.keys SET revoked_at=NULL WHERE id=$1`,[id]);
   else if(action==='reset-device'){
-   if(!row.account_id)throw new Failure(409,'NO_ACCOUNT');
-   await db.query(`UPDATE ${SCHEMA}.accounts SET hwid_hash=NULL WHERE id=$1`,[row.account_id]);
+   if(!row.account_id)throw new Failure(409,'NO_ACCOUNT','A key ainda não possui conta.');
+   deviceResult=await resetLinkedDevice(db,row.account_id,b.mode||'switch');
    await db.query(`UPDATE ${SCHEMA}.reset_requests SET state='approved',decided_at=now() WHERE account_id=$1 AND state='pending'`,[row.account_id]);
   }
   else if(action==='rename'){
@@ -70,8 +81,8 @@ export async function adminAction(pool,b){
    if(row.account_id)throw new Failure(409,'BOUND_KEY','Não é permitido excluir key vinculada; use Banir.');
    await db.query(`DELETE FROM ${SCHEMA}.keys WHERE id=$1`,[id]);
   }else throw new Failure(400,'ACTION_UNSUPPORTED','Ação não permitida.');
-  await db.query(`INSERT INTO ${SCHEMA}.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)`,[product,id,action,JSON.stringify({hours:b.hours||null})]);
-  await db.query('COMMIT');return {ok:true};
+  await db.query(`INSERT INTO ${SCHEMA}.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)`,[product,id,action,JSON.stringify({hours:b.hours||null,...(deviceResult?{account_id:row.account_id,mode:deviceResult.mode,sessionsInvalidated:true}:{})})]);
+  await db.query('COMMIT');return {ok:true,...(deviceResult||{})};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
 }
 export async function adminAccountAction(pool,b){
@@ -93,16 +104,17 @@ export async function adminAccountAction(pool,b){
   const q=await db.query('SELECT a.id,a.username,a.key_id FROM '+SCHEMA+'.accounts a WHERE a.id=$1 AND a.product=$2 FOR UPDATE',[id,product]);
   if(!q.rowCount)throw new Failure(404,'ACCOUNT_NOT_FOUND');
   const old=q.rows[0];
+  let deviceResult=null;
   if(action==='rename')await db.query('UPDATE '+SCHEMA+'.accounts SET username=$2 WHERE id=$1',[id,username]);
-  else if(action==='set-password')await db.query('UPDATE '+SCHEMA+'.accounts SET password_hash=$2 WHERE id=$1',[id,hash]);
+  else if(action==='set-password')await db.query('UPDATE '+SCHEMA+'.accounts SET password_hash=$2,session_generation=session_generation+1 WHERE id=$1',[id,hash]);
   else{
-   await db.query('UPDATE '+SCHEMA+'.accounts SET hwid_hash=NULL WHERE id=$1',[id]);
+   deviceResult=await resetLinkedDevice(db,id,b.mode||'switch');
    await db.query("UPDATE "+SCHEMA+".reset_requests SET state='approved',decided_at=now() WHERE account_id=$1 AND state='pending'",[id]);
   }
   const event=action==='rename'?'account_rename':action==='set-password'?'account_password_reset':'account_device_reset';
-  await db.query('INSERT INTO '+SCHEMA+'.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)',[product,old.key_id,event,JSON.stringify(action==='rename'?{from:old.username,to:username}:{account_id:id})]);
+  await db.query('INSERT INTO '+SCHEMA+'.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)',[product,old.key_id,event,JSON.stringify(action==='rename'?{from:old.username,to:username}:{account_id:id,...(deviceResult?{mode:deviceResult.mode,sessionsInvalidated:true}:{})})]);
   await db.query('COMMIT');
-  return {ok:true,action,accountId:id};
+  return {ok:true,action,accountId:id,...(deviceResult||{})};
  }catch(e){
   await db.query('ROLLBACK').catch(()=>{});
   if(e.code==='23505')throw new Failure(409,'USERNAME_USED','Este usuário já existe neste produto.');
@@ -201,7 +213,7 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    if(req.method==='GET'&&pathname==='/api/admin/accounts'){
     const raw=new URL(req.url,'http://local').searchParams.get('product');
     const product=raw&&raw!=='all'?checkProd(raw):null;
-    const q=await pool.query('SELECT a.id,a.product,a.key_id,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,a.created_at,a.last_login_at,k.label AS license_label,k.expires_at,k.revoked_at FROM '+SCHEMA+'.accounts a JOIN '+SCHEMA+'.keys k ON k.id=a.key_id AND k.product=a.product WHERE ($1::text IS NULL OR a.product=$1) ORDER BY a.id DESC LIMIT 3000',[product]);
+    const q=await pool.query('SELECT a.id,a.product,a.key_id,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,a.created_at,a.last_login_at,a.device_reset_at,(a.blocked_hwid_hash IS NOT NULL) AS awaiting_new_device,k.label AS license_label,k.expires_at,k.revoked_at FROM '+SCHEMA+'.accounts a JOIN '+SCHEMA+'.keys k ON k.id=a.key_id AND k.product=a.product WHERE ($1::text IS NULL OR a.product=$1) ORDER BY a.id DESC LIMIT 3000',[product]);
     return send(res,200,{ok:true,accounts:q.rows});
    }
    if(req.method==='POST'&&pathname==='/api/admin/accounts/action'){
@@ -249,7 +261,7 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    }
    if(req.method==='GET'&&pathname==='/api/admin/licenses'){
     const product=checkProd(new URL(req.url,'http://local').searchParams.get('product'));
-    const q=await pool.query(`SELECT k.id,k.product,k.label,k.duration_seconds,k.batch_id,k.issued_duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,k.key_ciphertext FROM ${SCHEMA}.keys k LEFT JOIN ${SCHEMA}.accounts a ON a.key_id=k.id WHERE k.product=$1 ORDER BY k.id DESC LIMIT 2000`,[product]);
+    const q=await pool.query(`SELECT k.id,k.product,k.label,k.duration_seconds,k.batch_id,k.issued_duration_seconds,k.created_at,k.activated_at,k.expires_at,k.revoked_at,k.last_login_at,a.username,(a.hwid_hash IS NOT NULL) AS hwid_bound,(a.blocked_hwid_hash IS NOT NULL) AS awaiting_new_device,a.device_reset_at,k.key_ciphertext FROM ${SCHEMA}.keys k LEFT JOIN ${SCHEMA}.accounts a ON a.key_id=k.id WHERE k.product=$1 ORDER BY k.id DESC LIMIT 2000`,[product]);
     return send(res,200,{ok:true,licenses:q.rows.map(({key_ciphertext,...r})=>({...r,key:decrypt(key_ciphertext,encSecret)}))});
    }
    if(req.method==='GET'&&pathname==='/api/admin/resets'){
@@ -261,8 +273,19 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    if(req.method==='POST'&&pathname==='/api/admin/keys'){const b=await body(req);return send(res,201,await issueKeys(pool,b,encSecret));}
    if(req.method==='POST'&&pathname==='/api/admin/action'){const b=await body(req);return send(res,200,await adminAction(pool,b));}
    if(req.method==='POST'&&pathname==='/api/admin/reset'){
-    const b=await body(req),id=Number(b.id);if(!Number.isSafeInteger(id)||id<=0||!['approved','rejected'].includes(b.state))throw new Failure(400,'INVALID_RESET');
-    const db=await pool.connect();try{await db.query('BEGIN');const q=await db.query(`SELECT r.id,r.account_id,r.state,a.key_id FROM ${SCHEMA}.reset_requests r JOIN ${SCHEMA}.accounts a ON a.id=r.account_id WHERE r.id=$1 FOR UPDATE OF r`,[id]);if(!q.rowCount||q.rows[0].state!=='pending')throw new Failure(404,'RESET_NOT_FOUND');if(b.state==='approved')await db.query(`UPDATE ${SCHEMA}.accounts SET hwid_hash=NULL WHERE id=$1`,[q.rows[0].account_id]);await db.query(`UPDATE ${SCHEMA}.reset_requests SET state=$2,decided_at=now() WHERE id=$1`,[id,b.state]);await db.query(`INSERT INTO ${SCHEMA}.audit(key_id,action) VALUES($1,$2)`,[q.rows[0].key_id,'reset_'+b.state]);await db.query('COMMIT');}catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}return send(res,200,{ok:true});
+    const b=await body(req),id=Number(b.id);
+    if(!Number.isSafeInteger(id)||id<=0||!['approved','rejected'].includes(b.state))throw new Failure(400,'INVALID_RESET');
+    const db=await pool.connect();let deviceResult=null;
+    try{
+     await db.query('BEGIN');
+     const q=await db.query(`SELECT r.id,r.account_id,r.state,a.key_id,a.product FROM ${SCHEMA}.reset_requests r JOIN ${SCHEMA}.accounts a ON a.id=r.account_id WHERE r.id=$1 FOR UPDATE OF r`,[id]);
+     if(!q.rowCount||q.rows[0].state!=='pending')throw new Failure(404,'RESET_NOT_FOUND');
+     if(b.state==='approved')deviceResult=await resetLinkedDevice(db,q.rows[0].account_id,'switch');
+     await db.query(`UPDATE ${SCHEMA}.reset_requests SET state=$2,decided_at=now() WHERE id=$1`,[id,b.state]);
+     await db.query(`INSERT INTO ${SCHEMA}.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)`,[q.rows[0].product,q.rows[0].key_id,'reset_'+b.state,JSON.stringify({account_id:q.rows[0].account_id,mode:deviceResult?.mode||null})]);
+     await db.query('COMMIT');
+    }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
+    return send(res,200,{ok:true,...(deviceResult||{})});
    }
    throw new Failure(404,'NOT_FOUND');
   }catch(e){if(!(e instanceof Failure))console.error('COLLINS_HUB_ERROR',e?.code||e?.name||'unknown');const x=maskErr(e);return send(res,x.status,x.body);}
