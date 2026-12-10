@@ -22,8 +22,9 @@ const numeric=(n)=>new Intl.NumberFormat('pt-BR').format(Number(n)||0);
 const dateTime=(value)=>value?new Date(value).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'Não registrado';
 const shortDate=(value)=>value?new Date(value).toLocaleDateString('pt-BR'):'Aguardando ativação';
 const when=(value)=>{if(!value)return 'Não registrado';const min=Math.round((Date.now()-new Date(value).getTime())/60000);if(min<1)return 'Agora';if(min<60)return 'Há '+min+' min';if(min<1440)return 'Há '+Math.floor(min/60)+' h';if(min<10080)return 'Há '+Math.floor(min/1440)+' d';return shortDate(value);};
-const keyStatus=(k)=>k.revoked_at?'revoked':k.expires_at&&new Date(k.expires_at).getTime()<=Date.now()?'expired':k.activated_at?'active':'unactivated';
-const statusText={revoked:'Banida',expired:'Vencida',active:'Ativada',unactivated:'Disponível'};
+// Status indica uso por dispositivo; a data original de ativação e a validade não são alteradas.
+const keyStatus=(k)=>k.revoked_at?'revoked':k.expires_at&&new Date(k.expires_at).getTime()<=Date.now()?'expired':!k.activated_at||!k.hwid_bound?'unactivated':'active';
+const statusText={revoked:'Banida',expired:'Vencida',active:'Ativa',unactivated:'Sem uso'};
 const actionText={generate:'Keys geradas',register:'Conta ativada',revoke:'Key banida',unban:'Key desbanida',rename:'Identificação alterada',extend:'Validade estendida','set-expiry':'Prazo atualizado','reset-device':'HWID liberado',delete:'Key excluída',reset_approved:'Reset aprovado',reset_rejected:'Reset recusado',account_rename:'Nome de usuário alterado',account_password_reset:'Senha redefinida',account_device_reset:'HWID de conta liberado'};
 const getKeys=()=>productIds.flatMap(p=>$state.keys[p]||[]);
 const getCurrentKeys=()=>($state.product==='all'?getKeys():$state.keys[$state.product]||[]);
@@ -177,11 +178,18 @@ function renderKeys(){
   add(keycell,keyLabel,sub);
   const gamecell=node('td');add(gamecell,productTag(k.product));
   const usercell=node('td');add(usercell,node('span',k.username?'td-user':'td-muted',k.username||'Não vinculada'));if(k.username)add(usercell,node('small','key-sub',k.awaiting_new_device?'Aguardando novo PC':k.hwid_bound?'Dispositivo vinculado':'HWID livre'));
-  const statuscell=node('td');add(statuscell,stateBadge(keyStatus(k)));
+  const statuscell=node('td');const badge=stateBadge(keyStatus(k));badge.title=k.activated_at&&!k.hwid_bound?'Key ativada, mas sem dispositivo vinculado. A validade continua normalmente.':!k.activated_at?'A key nunca foi ativada. O prazo começa no primeiro cadastro.':'Status da licença';add(statuscell,badge);
   const expires=node('td');add(expires,node('span','',k.expires_at?shortDate(k.expires_at):'Após ativação'));
   const created=node('td','td-muted',shortDate(k.created_at));
   const actions=node('td'),actionWrap=node('div','row-actions');
-  add(actionWrap,iconButton('copy','Copiar key',()=>copy(k.key)),iconButton('eye','Ver e gerenciar',()=>openKey(k)));add(actions,actionWrap);
+  const resetBtn=node('button','quick-device-reset');
+   resetBtn.type='button';
+   resetBtn.title=!k.username?'A key ainda não tem conta cadastrada.':!k.hwid_bound&&!k.awaiting_new_device?'Esta key já está sem dispositivo.':'Limpar o dispositivo da key e invalidar sessões anteriores, sem reiniciar a validade.';
+   resetBtn.setAttribute('aria-label','Redefinir dispositivo da key #'+k.id);
+   add(resetBtn,getIcon('reload'),node('span','','Redefinir dispositivo'));
+   resetBtn.disabled=!k.username||(!k.hwid_bound&&!k.awaiting_new_device);
+   resetBtn.addEventListener('click',()=>resetKeyDevice(k));
+   add(actionWrap,resetBtn,iconButton('copy','Copiar key',()=>copy(k.key)),iconButton('eye','Ver e gerenciar',()=>openKey(k)));add(actions,actionWrap);
   add(tr,checkbox,keycell,gamecell,usercell,statuscell,expires,created,actions);body.append(tr);
  }
  $('keys-empty').classList.toggle('hidden',rows.length>0);
@@ -211,7 +219,7 @@ function openKey(k){
  const resetDeviceButton=actionButton('Trocar de PC • bloquear anterior','reload',()=>performKeyAction(k,'reset-device',{mode:'switch'},'Confirma a troca de PC da key #'+k.id+'? O HWID anterior será bloqueado e as sessões antigas invalidadas.'));
  resetDeviceButton.disabled=!k.username;
  add(actions,resetDeviceButton);
- const reuseButton=actionButton('Liberar HWID • mesmo PC','check',()=>performKeyAction(k,'reset-device',{mode:'reuse'},'Liberar key #'+k.id+' para qualquer PC, inclusive o anterior? As sessões atuais serão invalidadas.'));
+ const reuseButton=actionButton('Redefinir dispositivo','reload',()=>performKeyAction(k,'reset-device',{mode:'reuse'},'Redefinir o dispositivo da key #'+k.id+'? O HWID atual será removido, as sessões invalidadas e a validade mantida.'));
  reuseButton.disabled=!k.username;
  add(actions,reuseButton);
  if(k.username)add(actions,actionButton('Conferir status atualizado','eye',()=>refreshDeviceStatus(k)));
@@ -224,6 +232,11 @@ function askHours(k,action){
  if(raw===null)return;const hours=Number(raw);
  if(!Number.isSafeInteger(hours)||hours<1||hours>87600)return toast('Informe de 1 a 87.600 horas.','error');
  performKeyAction(k,action,{hours});
+}
+function resetKeyDevice(k){
+ if(!k.username)return toast('Esta key ainda não possui uma conta vinculada.','warning');
+ if(!k.hwid_bound&&!k.awaiting_new_device)return toast('Esta key já está sem dispositivo.','warning');
+ return performKeyAction(k,'reset-device',{mode:'reuse'},'Redefinir dispositivo da key #'+k.id+' ('+(P[k.product]?.name||k.product)+')? O computador será desvinculado e as sessões anteriores invalidadas. A validade original da licença será mantida.');
 }
 async function refreshDeviceStatus(k){
  if(isBusy())return;$state.busy=true;
@@ -245,7 +258,7 @@ async function performKeyAction(k,action,params={},message,kind){
    if(result.hwidBound!==false||!fresh)return toast('Reset aceito, mas não foi possível confirmar o status.','warning');
    if(fresh.hwid_bound)return toast('HWID já foi vinculado novamente após o reset. Confira o PC que fez login.','warning');
    closeDrawer();
-   toast(fresh.awaiting_new_device?'Key #'+k.id+': PC anterior bloqueado; sessões invalidadas. Aguardando novo PC.':'Key #'+k.id+': HWID livre; sessões invalidadas. O próximo login pode vincular um PC.');
+   toast(fresh.awaiting_new_device?'Key #'+k.id+': PC anterior bloqueado. Sem uso até o próximo login em outro PC.':'Dispositivo da key #'+k.id+' redefinido. Status: Sem uso. Sessões antigas invalidadas; validade mantida.');
   }else{closeDrawer();if(loaded)toast('Operação realizada na key #'+k.id);}
  }catch(e){toast(e.message,'error');}finally{$state.busy=false;}
 }
@@ -266,7 +279,7 @@ async function executeBulk(){
  if(action==='extend'||action==='set-expiry'){params.hours=Number(raw);if(!Number.isSafeInteger(params.hours)||params.hours<1||params.hours>87600)return toast('Horas inválidas.','error');}
  if(action==='delete'&&selected.some(k=>k.username))return toast('Exclusão em lote só permite keys sem conta. Filtre por Sem conta.','error');
   if(action==='reset-device'&&selected.some(k=>!k.username))return toast('Reset em lote exige contas vinculadas.','error');
-  if(action==='reset-device')params.mode='switch';
+  if(action==='reset-device')params.mode='reuse';
  if(!confirm('Aplicar "'+$('bulk-action').selectedOptions[0].textContent+'" a '+selected.length+' keys? Esta operação pode afetar acessos ativos.'))return;
  $state.busy=true;let count=0;const errors=[];
  try{
@@ -281,7 +294,7 @@ async function executeBulk(){
   }
   $state.selected.clear();$('bulk-action').value='';updateFormBulk();
   await loadAll(false);
-  toast(count+' keys atualizadas.'+(action==='reset-device'?' Sessões antigas revogadas; HWIDs anteriores bloqueados.':'')+(errors.length?' '+errors.length+' falha(s).':''),errors.length?'warning':'success');
+  toast(count+' keys atualizadas.'+(action==='reset-device'?' Dispositivos redefinidos; sessões antigas invalidadas e validades mantidas.':'')+(errors.length?' '+errors.length+' falha(s).':''),errors.length?'warning':'success');
  }finally{$state.busy=false;}
 }
 function renderAccounts(){
