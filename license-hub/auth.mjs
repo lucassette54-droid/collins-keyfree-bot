@@ -2,7 +2,7 @@ import {digestPassword,verifyPassword,sha,validateIdentity,token,checkToken} fro
 const S='collins_hub_private';
 export class Failure extends Error{constructor(status,code,message){super(message||code);this.status=status;this.code=code;}}
 export async function register(pool,product,input,signingSecret){
- let u;try{u=validateIdentity(input,true);}catch(e){throw new Failure(400,e.message,'Verifique usuário, senha (8+), dispositivo e key.');}
+ let u;try{u=validateIdentity(input,true);}catch(e){throw new Failure(400,e.message,'Verifique usuário, senha (1 a 128 caracteres), dispositivo e key.');}
  const db=await pool.connect();
  try{
   await db.query('BEGIN');
