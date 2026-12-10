@@ -31,6 +31,10 @@ CREATE TABLE IF NOT EXISTS collins_hub_private.accounts (
  UNIQUE(product,username)
 );
 CREATE INDEX IF NOT EXISTS hub_accounts_product ON collins_hub_private.accounts(product);
+-- Additive device-transfer state; existing accounts and keys remain untouched.
+ALTER TABLE collins_hub_private.accounts ADD COLUMN IF NOT EXISTS blocked_hwid_hash text;
+ALTER TABLE collins_hub_private.accounts ADD COLUMN IF NOT EXISTS device_reset_at timestamptz;
+ALTER TABLE collins_hub_private.accounts ADD COLUMN IF NOT EXISTS session_generation bigint NOT NULL DEFAULT 0;
 -- Add two products without dropping existing keys/accounts.
 ALTER TABLE collins_hub_private.keys DROP CONSTRAINT IF EXISTS keys_product_check;
 ALTER TABLE collins_hub_private.keys ADD CONSTRAINT keys_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid'));
