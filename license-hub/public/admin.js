@@ -694,14 +694,14 @@ function wire(){
  $('reset-product').addEventListener('change',renderResets);
  $('account-rename').addEventListener('click',()=>{
   const username=$('account-username').value.trim().toLowerCase();
-  if(!/^[a-z0-9_.-]{3,40}$/.test(username))return toast('Nome de usuário inválido (3 a 40 caracteres).','error');
+  if(!username||username.length>64||/[\u0000-\u001f\u007f]/u.test(username))return toast('Informe um usuário de 1 a 64 caracteres. Letras, acentos, espaços e símbolos são aceitos.','error');
   accountAction('rename',{username},'Alterar o nome da conta para '+username+'?');
  });
  $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'switch'},'Trocar de PC? O HWID anterior ficará bloqueado e as sessões serão invalidadas.'));
   $('account-reuse-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'reuse'},'Liberar HWID, inclusive para o PC anterior? As sessões serão invalidadas.'));
  $('account-password-save').addEventListener('click',()=>{
   const password=$('account-password').value;
-  if(password.length<8||password.length>128)return toast('A senha deve ter entre 8 e 128 caracteres.','error');
+  if(!password.length||password.length>128||password.includes('\0'))return toast('Informe uma senha de 1 a 128 caracteres.','error');
   accountAction('set-password',{password},'Redefinir a senha desta conta? O login anterior deixará de funcionar.');
  });
  document.addEventListener('keydown',e=>{
