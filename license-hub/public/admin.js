@@ -176,7 +176,7 @@ function renderKeys(){
   const keycell=node('td'),keyLabel=node('strong','key-name','COLL-••••••••'+String(k.key||'').slice(-8)),sub=node('span','key-sub',(k.label||'Sem identificação')+' • ID #'+k.id);
   add(keycell,keyLabel,sub);
   const gamecell=node('td');add(gamecell,productTag(k.product));
-  const usercell=node('td');add(usercell,node('span',k.username?'td-user':'td-muted',k.username||'Não vinculada'));
+  const usercell=node('td');add(usercell,node('span',k.username?'td-user':'td-muted',k.username||'Não vinculada'));if(k.username)add(usercell,node('small','key-sub',k.awaiting_new_device?'Aguardando novo PC':k.hwid_bound?'Dispositivo vinculado':'HWID livre'));
   const statuscell=node('td');add(statuscell,stateBadge(keyStatus(k)));
   const expires=node('td');add(expires,node('span','',k.expires_at?shortDate(k.expires_at):'Após ativação'));
   const created=node('td','td-muted',shortDate(k.created_at));
@@ -200,7 +200,7 @@ function openKey(k){
  $state.detail=k;const d=P[k.product];
  $('detail-title').textContent='Key #'+k.id;$('detail-product').textContent=d?.name||k.product;$('detail-key-value').textContent=k.key||'';
  const host=$('detail-info');host.replaceChildren();
- add(host,detailRow('Status',statusText[keyStatus(k)]),detailRow('Identificação',k.label||'Sem identificação'),detailRow('Usuário',k.username||'Sem conta'),detailRow('Dispositivo',k.username?(k.hwid_bound?'HWID vinculado':'HWID liberado'):'Não ativada'),detailRow('Criada em',dateTime(k.created_at)),detailRow('Ativada em',dateTime(k.activated_at)),detailRow('Vencimento',k.expires_at?dateTime(k.expires_at):'Começa após ativação'),detailRow('Duração original',Math.round((k.duration_seconds||0)/3600)+' horas'),detailRow('Último login',dateTime(k.last_login_at)));
+ add(host,detailRow('Status',statusText[keyStatus(k)]),detailRow('Identificação',k.label||'Sem identificação'),detailRow('Usuário',k.username||'Sem conta'),detailRow('Dispositivo',k.username?(k.awaiting_new_device?'Aguardando novo PC':k.hwid_bound?'HWID vinculado':'HWID livre'):'Não ativada'),detailRow('Último reset HWID',dateTime(k.device_reset_at)),detailRow('Criada em',dateTime(k.created_at)),detailRow('Ativada em',dateTime(k.activated_at)),detailRow('Vencimento',k.expires_at?dateTime(k.expires_at):'Começa após ativação'),detailRow('Duração original',Math.round((k.duration_seconds||0)/3600)+' horas'),detailRow('Último login',dateTime(k.last_login_at)));
  const actions=$('detail-actions');actions.replaceChildren();
  add(actions,
   actionButton('Alterar nome','key',()=>{const value=prompt('Nova identificação:',k.label||'');if(value!==null&&value.trim())performKeyAction(k,'rename',{label:value.trim()});}),
@@ -208,11 +208,13 @@ function openKey(k){
   actionButton('Definir prazo','clock',()=>askHours(k,'set-expiry')),
   actionButton(k.revoked_at?'Desbanir key':'Banir key',k.revoked_at?'check':'ban',()=>performKeyAction(k,k.revoked_at?'unban':'revoke',{},'Confirmar '+(k.revoked_at?'desbanimento':'banimento')+' desta key?')),
  );
- const resetDeviceButton=actionButton('Resetar dispositivo','reload',()=>performKeyAction(k,'reset-device',{},'Resetar o dispositivo desta key? O HWID atual será liberado, permitindo vincular outro PC no próximo login.'));
- resetDeviceButton.disabled=!k.hwid_bound;
- resetDeviceButton.title=k.hwid_bound?'Liberar o dispositivo vinculado a esta key.':'Esta key ainda não tem dispositivo vinculado.';
- if(k.hwid_bound)resetDeviceButton.classList.add('full');
+ const resetDeviceButton=actionButton('Trocar de PC • bloquear anterior','reload',()=>performKeyAction(k,'reset-device',{mode:'switch'},'Confirma a troca de PC da key #'+k.id+'? O HWID anterior será bloqueado e as sessões antigas invalidadas.'));
+ resetDeviceButton.disabled=!k.username;
  add(actions,resetDeviceButton);
+ const reuseButton=actionButton('Liberar HWID • mesmo PC','check',()=>performKeyAction(k,'reset-device',{mode:'reuse'},'Liberar key #'+k.id+' para qualquer PC, inclusive o anterior? As sessões atuais serão invalidadas.'));
+ reuseButton.disabled=!k.username;
+ add(actions,reuseButton);
+ if(k.username)add(actions,actionButton('Conferir status atualizado','eye',()=>refreshDeviceStatus(k)));
  if(!k.username)add(actions,actionButton('Excluir key','trash',()=>performKeyAction(k,'delete',{},'Excluir DEFINITIVAMENTE esta key não vinculada?','delete'),'btn-outline danger'));
  $('drawer-scrim').classList.remove('hidden');$('detail-drawer').classList.add('is-open');$('detail-drawer').setAttribute('aria-hidden','false');
 }
@@ -223,11 +225,29 @@ function askHours(k,action){
  if(!Number.isSafeInteger(hours)||hours<1||hours>87600)return toast('Informe de 1 a 87.600 horas.','error');
  performKeyAction(k,action,{hours});
 }
+async function refreshDeviceStatus(k){
+ if(isBusy())return;$state.busy=true;
+ try{
+  if(!await loadAll(false))return;
+  const latest=($state.keys[k.product]||[]).find(x=>x.id===k.id);
+  if(!latest)return toast('Key não encontrada na atualização.','error');
+  openKey(latest);toast('Estado do dispositivo atualizado.');
+ }finally{$state.busy=false;}
+}
 async function performKeyAction(k,action,params={},message,kind){
  if(isBusy())return;if(message&&!confirm(message))return;
  $state.busy=true;
- try{await json('/api/admin/action','POST',{product:k.product,id:k.id,action,...params});closeDrawer();toast('Operação realizada na key #'+k.id);await loadAll(false);}
- catch(e){toast(e.message,'error');}finally{$state.busy=false;}
+ try{
+  const result=await json('/api/admin/action','POST',{product:k.product,id:k.id,action,...params});
+  const loaded=await loadAll(false);
+  if(action==='reset-device'){
+   const fresh=loaded?($state.keys[k.product]||[]).find(x=>x.id===k.id):null;
+   if(result.hwidBound!==false||!fresh)return toast('Reset aceito, mas não foi possível confirmar o status.','warning');
+   if(fresh.hwid_bound)return toast('HWID já foi vinculado novamente após o reset. Confira o PC que fez login.','warning');
+   closeDrawer();
+   toast(fresh.awaiting_new_device?'Key #'+k.id+': PC anterior bloqueado; sessões invalidadas. Aguardando novo PC.':'Key #'+k.id+': HWID livre; sessões invalidadas. O próximo login pode vincular um PC.');
+  }else{closeDrawer();if(loaded)toast('Operação realizada na key #'+k.id);}
+ }catch(e){toast(e.message,'error');}finally{$state.busy=false;}
 }
 function updateFormBulk(){
  const op=$('bulk-action').value,show=['extend','set-expiry','rename'].includes(op);
@@ -245,6 +265,8 @@ async function executeBulk(){
  if(action==='rename'){if(!raw||raw.length>100)return toast('Informe uma identificação válida (até 100 caracteres).','error');params.label=raw;}
  if(action==='extend'||action==='set-expiry'){params.hours=Number(raw);if(!Number.isSafeInteger(params.hours)||params.hours<1||params.hours>87600)return toast('Horas inválidas.','error');}
  if(action==='delete'&&selected.some(k=>k.username))return toast('Exclusão em lote só permite keys sem conta. Filtre por Sem conta.','error');
+  if(action==='reset-device'&&selected.some(k=>!k.username))return toast('Reset em lote exige contas vinculadas.','error');
+  if(action==='reset-device')params.mode='switch';
  if(!confirm('Aplicar "'+$('bulk-action').selectedOptions[0].textContent+'" a '+selected.length+' keys? Esta operação pode afetar acessos ativos.'))return;
  $state.busy=true;let count=0;const errors=[];
  try{
@@ -259,7 +281,7 @@ async function executeBulk(){
   }
   $state.selected.clear();$('bulk-action').value='';updateFormBulk();
   await loadAll(false);
-  toast(count+' keys atualizadas.'+(errors.length?' '+errors.length+' falha(s); confira as permissões.':''),errors.length?'warning':'success');
+  toast(count+' keys atualizadas.'+(action==='reset-device'?' Sessões antigas revogadas; HWIDs anteriores bloqueados.':'')+(errors.length?' '+errors.length+' falha(s).':''),errors.length?'warning':'success');
  }finally{$state.busy=false;}
 }
 function renderAccounts(){
@@ -271,7 +293,7 @@ function renderAccounts(){
   add(username,title,meta);
   const game=node('td');add(game,productTag(a.product));
   const key=node('td','td-muted','#'+a.key_id+' • '+(a.license_label||'Sem identificação'));
-  const hwid=node('td');add(hwid,node('span','status-badge '+(a.hwid_bound?'active':'unactivated'),a.hwid_bound?'Vinculado':'Livre'));
+  const hwid=node('td');add(hwid,node('span','status-badge '+(a.hwid_bound?'active':'unactivated'),a.awaiting_new_device?'Aguardando novo PC':a.hwid_bound?'Vinculado':'Livre'));if(a.device_reset_at)add(hwid,node('small','key-sub','Reset: '+dateTime(a.device_reset_at)));
   const last=node('td','td-muted',when(a.last_login_at));const actions=node('td');add(actions,iconButton('settings','Gerenciar conta',()=>openAccount(a)));
   add(tr,username,game,key,hwid,last,actions);body.append(tr);
  }
@@ -281,7 +303,7 @@ function renderAccounts(){
 }
 function openAccount(a){
  $state.account=a;
- $('account-title').textContent='Usuário '+a.username;$('account-summary').textContent=(P[a.product]?.name||a.product)+' • Key #'+a.key_id+' • '+(a.hwid_bound?'Dispositivo vinculado':'HWID livre');
+ $('account-title').textContent='Usuário '+a.username;$('account-summary').textContent=(P[a.product]?.name||a.product)+' • Key #'+a.key_id+' • '+(a.awaiting_new_device?'Aguardando novo PC':a.hwid_bound?'Dispositivo vinculado':'HWID livre')+(a.device_reset_at?' • Reset: '+dateTime(a.device_reset_at):'');
  $('account-username').value=a.username;$('account-password').value='';
  openModal('account-modal');
 }
@@ -290,8 +312,14 @@ async function accountAction(action,extras={},confirmMessage){
  if(confirmMessage&&!confirm(confirmMessage))return;
  $state.busy=true;
  try{
-  await json('/api/admin/accounts/action','POST',{product:a.product,id:a.id,action,...extras});
-  closeModal();toast('Conta '+a.username+' atualizada com sucesso.');await loadAll(false);
+  const result=await json('/api/admin/accounts/action','POST',{product:a.product,id:a.id,action,...extras});
+  const loaded=await loadAll(false);
+  if(action==='reset-device'){
+   const fresh=loaded?$state.accounts.find(x=>x.id===a.id&&x.product===a.product):null;
+   if(result.hwidBound!==false||!fresh)return toast('Reset aceito, mas a verificação do status falhou.','warning');
+   if(fresh.hwid_bound)return toast('O dispositivo já se vinculou novamente.','warning');
+   closeModal();toast(fresh.awaiting_new_device?'HWID anterior bloqueado. Aguardando novo PC.':'HWID livre, inclusive para o PC anterior. Sessões invalidadas.');
+  }else{closeModal();if(loaded)toast('Conta '+a.username+' atualizada com sucesso.');}
  }catch(e){toast(e.message,'error');}finally{$state.busy=false;}
 }
 function renderResets(){
@@ -560,7 +588,8 @@ async function loadAll(showToast=true){
   else renderTools();
   updateSummary();
   if(showToast)toast('Dados atualizados com sucesso.');
- }catch(e){toast('Falha ao atualizar dados: '+e.message,'error');}
+  return true;
+ }catch(e){toast('Falha ao atualizar dados: '+e.message,'error');return false;}
 }
 async function handleLogin(e){
  e.preventDefault();const input=$('login-token'),token=input.value;
@@ -655,7 +684,8 @@ function wire(){
   if(!/^[a-z0-9_.-]{3,40}$/.test(username))return toast('Nome de usuário inválido (3 a 40 caracteres).','error');
   accountAction('rename',{username},'Alterar o nome da conta para '+username+'?');
  });
- $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{},'Liberar o HWID desta conta? Ela poderá ativar outro dispositivo.'));
+ $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'switch'},'Trocar de PC? O HWID anterior ficará bloqueado e as sessões serão invalidadas.'));
+  $('account-reuse-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'reuse'},'Liberar HWID, inclusive para o PC anterior? As sessões serão invalidadas.'));
  $('account-password-save').addEventListener('click',()=>{
   const password=$('account-password').value;
   if(password.length<8||password.length>128)return toast('A senha deve ter entre 8 e 128 caracteres.','error');
