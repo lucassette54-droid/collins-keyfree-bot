@@ -265,6 +265,8 @@ async function executeBulk(){
  if(action==='rename'){if(!raw||raw.length>100)return toast('Informe uma identificação válida (até 100 caracteres).','error');params.label=raw;}
  if(action==='extend'||action==='set-expiry'){params.hours=Number(raw);if(!Number.isSafeInteger(params.hours)||params.hours<1||params.hours>87600)return toast('Horas inválidas.','error');}
  if(action==='delete'&&selected.some(k=>k.username))return toast('Exclusão em lote só permite keys sem conta. Filtre por Sem conta.','error');
+  if(action==='reset-device'&&selected.some(k=>!k.username))return toast('Reset em lote exige contas vinculadas.','error');
+  if(action==='reset-device')params.mode='switch';
  if(!confirm('Aplicar "'+$('bulk-action').selectedOptions[0].textContent+'" a '+selected.length+' keys? Esta operação pode afetar acessos ativos.'))return;
  $state.busy=true;let count=0;const errors=[];
  try{
@@ -279,7 +281,7 @@ async function executeBulk(){
   }
   $state.selected.clear();$('bulk-action').value='';updateFormBulk();
   await loadAll(false);
-  toast(count+' keys atualizadas.'+(errors.length?' '+errors.length+' falha(s); confira as permissões.':''),errors.length?'warning':'success');
+  toast(count+' keys atualizadas.'+(action==='reset-device'?' Sessões antigas revogadas; HWIDs anteriores bloqueados.':'')+(errors.length?' '+errors.length+' falha(s).':''),errors.length?'warning':'success');
  }finally{$state.busy=false;}
 }
 function renderAccounts(){
@@ -291,7 +293,7 @@ function renderAccounts(){
   add(username,title,meta);
   const game=node('td');add(game,productTag(a.product));
   const key=node('td','td-muted','#'+a.key_id+' • '+(a.license_label||'Sem identificação'));
-  const hwid=node('td');add(hwid,node('span','status-badge '+(a.hwid_bound?'active':'unactivated'),a.hwid_bound?'Vinculado':'Livre'));
+  const hwid=node('td');add(hwid,node('span','status-badge '+(a.hwid_bound?'active':'unactivated'),a.awaiting_new_device?'Aguardando novo PC':a.hwid_bound?'Vinculado':'Livre'));if(a.device_reset_at)add(hwid,node('small','key-sub','Reset: '+dateTime(a.device_reset_at)));
   const last=node('td','td-muted',when(a.last_login_at));const actions=node('td');add(actions,iconButton('settings','Gerenciar conta',()=>openAccount(a)));
   add(tr,username,game,key,hwid,last,actions);body.append(tr);
  }
@@ -301,7 +303,7 @@ function renderAccounts(){
 }
 function openAccount(a){
  $state.account=a;
- $('account-title').textContent='Usuário '+a.username;$('account-summary').textContent=(P[a.product]?.name||a.product)+' • Key #'+a.key_id+' • '+(a.hwid_bound?'Dispositivo vinculado':'HWID livre');
+ $('account-title').textContent='Usuário '+a.username;$('account-summary').textContent=(P[a.product]?.name||a.product)+' • Key #'+a.key_id+' • '+(a.awaiting_new_device?'Aguardando novo PC':a.hwid_bound?'Dispositivo vinculado':'HWID livre')+(a.device_reset_at?' • Reset: '+dateTime(a.device_reset_at):'');
  $('account-username').value=a.username;$('account-password').value='';
  openModal('account-modal');
 }
@@ -310,8 +312,14 @@ async function accountAction(action,extras={},confirmMessage){
  if(confirmMessage&&!confirm(confirmMessage))return;
  $state.busy=true;
  try{
-  await json('/api/admin/accounts/action','POST',{product:a.product,id:a.id,action,...extras});
-  closeModal();toast('Conta '+a.username+' atualizada com sucesso.');await loadAll(false);
+  const result=await json('/api/admin/accounts/action','POST',{product:a.product,id:a.id,action,...extras});
+  const loaded=await loadAll(false);
+  if(action==='reset-device'){
+   const fresh=loaded?$state.accounts.find(x=>x.id===a.id&&x.product===a.product):null;
+   if(result.hwidBound!==false||!fresh)return toast('Reset aceito, mas a verificação do status falhou.','warning');
+   if(fresh.hwid_bound)return toast('O dispositivo já se vinculou novamente.','warning');
+   closeModal();toast(fresh.awaiting_new_device?'HWID anterior bloqueado. Aguardando novo PC.':'HWID livre, inclusive para o PC anterior. Sessões invalidadas.');
+  }else{closeModal();if(loaded)toast('Conta '+a.username+' atualizada com sucesso.');}
  }catch(e){toast(e.message,'error');}finally{$state.busy=false;}
 }
 function renderResets(){
@@ -580,7 +588,8 @@ async function loadAll(showToast=true){
   else renderTools();
   updateSummary();
   if(showToast)toast('Dados atualizados com sucesso.');
- }catch(e){toast('Falha ao atualizar dados: '+e.message,'error');}
+  return true;
+ }catch(e){toast('Falha ao atualizar dados: '+e.message,'error');return false;}
 }
 async function handleLogin(e){
  e.preventDefault();const input=$('login-token'),token=input.value;
@@ -675,7 +684,8 @@ function wire(){
   if(!/^[a-z0-9_.-]{3,40}$/.test(username))return toast('Nome de usuário inválido (3 a 40 caracteres).','error');
   accountAction('rename',{username},'Alterar o nome da conta para '+username+'?');
  });
- $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{},'Liberar o HWID desta conta? Ela poderá ativar outro dispositivo.'));
+ $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'switch'},'Trocar de PC? O HWID anterior ficará bloqueado e as sessões serão invalidadas.'));
+  $('account-reuse-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'reuse'},'Liberar HWID, inclusive para o PC anterior? As sessões serão invalidadas.'));
  $('account-password-save').addEventListener('click',()=>{
   const password=$('account-password').value;
   if(password.length<8||password.length>128)return toast('A senha deve ter entre 8 e 128 caracteres.','error');
