@@ -64,10 +64,10 @@ test('FF External detects HWID mismatch and creates a scoped reset request',asyn
  assert.ok(db.queries.find(x=>x.sql.startsWith('SELECT a.id,a.password_hash,a.hwid_hash,k.revoked_at')).args[0]==='freefire_external');
 });
 
-test('FF External keys cannot be registered on ordinary Free Fire service',async()=>{
+test('Client product field cannot override the server configured product scope',async()=>{
  const db=makeDb();
  const handler=createHandler(db.pool,{scope:'freefire',authSecret:secret});
  const invalid=await request(handler,'/v1/register',{...registration,product:'freefire_external'});
- assert.equal(invalid.status,201); // mock accepts key: assert the actual scope used in SQL, not the user-supplied body
+ assert.equal(invalid.status,201); // This in-memory mock accepts any key; SQL scope remains restricted.
  assert.equal(db.queries.find(x=>x.sql.includes('key_hash=$2')).args[0],'freefire');
 });
