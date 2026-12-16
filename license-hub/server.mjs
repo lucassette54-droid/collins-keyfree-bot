@@ -138,7 +138,7 @@ export async function issueKeys(pool,b,secret){
   return {ok:true,product,batchId,keys:out};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
 }
-export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',encSecret=process.env.KEY_ENC_SECRET||'',authSecret=process.env.AUTH_SECRET||''}={}){
+export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',encSecret=process.env.KEY_ENC_SECRET||'',authSecret=process.env.AUTH_SECRET||'',licenseSigningKey=process.env.LICENSE_SIGNING_PRIVATE_KEY||''}={}){
  return async(req,res)=>{
   for(const [k,v] of Object.entries(baseHeaders))res.setHeader(k,v);
   let pathname;try{pathname=new URL(req.url,'http://local').pathname;}catch{return send(res,400,{ok:false,error:'INVALID_URL'});}
@@ -153,7 +153,17 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    if(!pool)throw new Failure(503,'DATABASE_NOT_CONFIGURED','Configure DATABASE_URL no Render; o login permanece bloqueado até lá.');
    if(scope!=='admin'){
     if(!validProduct(scope))throw new Failure(503,'PRODUCT_NOT_CONFIGURED');
-    if(req.method==='POST'&&['/v1/login','/v1/register'].includes(pathname)){
+    if(req.method==='POST'&&pathname==='/v2/login'){
+      throttle(req,15);const b=await body(req);
+      if(typeof b.challenge!=='string'||!/^[a-f0-9]{64}$/.test(b.challenge))throw new Failure(400,'INVALID_CHALLENGE');
+      if(!licenseSigningKey)throw new Failure(503,'SIGNING_NOT_CONFIGURED','Assinatura de licenca nao configurada.');
+      const out=await login(pool,scope,b,authSecret);
+      const expiresAt=new Date(out.expiresAt).toISOString();
+      const signedPayload={v:1,product:scope,keyId:out.keyId,expiresAt,challenge:b.challenge,session:out.accessToken};
+      const signature=crypto.sign('sha256',Buffer.from(JSON.stringify(signedPayload),'utf8'),{key:licenseSigningKey,dsaEncoding:'ieee-p1363'}).toString('hex');
+      return send(res,200,{ok:true,session:out.accessToken,expiresAt,product:out.product,username:out.username,keyId:out.keyId,challenge:b.challenge,signature});
+     }
+     if(req.method==='POST'&&['/v1/login','/v1/register'].includes(pathname)){
       throttle(req,pathname==='/v1/register'?7:15);const b=await body(req);
       // The service's PRODUCT_SCOPE, not the supplied product, controls licensing.
       if(pathname==='/v1/register'){

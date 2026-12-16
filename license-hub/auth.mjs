@@ -37,7 +37,7 @@ export async function login(pool,product,input,signingSecret){
  if(bind.rows[0].hwid_hash!==u.hwidHash)throw new Failure(403,'hwid_mismatch','Outro dispositivo já está vinculado.');
  await pool.query(`UPDATE ${S}.keys SET last_login_at=now() WHERE id=$1`,[r.key_id]);
  const gen=Number(bind.rows[0].session_generation??r.session_generation??0);
- return {ok:true,product,username:u.username,expiresAt,lifetime:false,accessToken:token({aid:r.id,kid:r.key_id,product,gen,exp:Math.min(Date.now()+15*60_000,new Date(expiresAt).getTime())},signingSecret)};
+ return {ok:true,product,username:u.username,keyId:Number(r.key_id),expiresAt,lifetime:false,accessToken:token({aid:r.id,kid:r.key_id,product,gen,exp:Math.min(Date.now()+15*60_000,new Date(expiresAt).getTime())},signingSecret)};
 }
 export async function requestDeviceReset(pool,product,input){
  let u;try{u=validateIdentity(input,false);}catch{throw new Failure(400,'INVALID_IDENTITY','Dados de login ou dispositivo inválidos.');}
