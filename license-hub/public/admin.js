@@ -184,10 +184,10 @@ function renderKeys(){
   const actions=node('td'),actionWrap=node('div','row-actions');
   const resetBtn=node('button','quick-device-reset');
    resetBtn.type='button';
-   resetBtn.title=!k.username?'A key ainda não tem conta cadastrada.':k.awaiting_new_device&&!k.hwid_bound?'Reset já aplicado. PC anterior bloqueado; aguardando novo PC.':!k.hwid_bound?'Esta key já está sem dispositivo.':'Desvincular o dispositivo atual, bloquear o PC anterior e liberar o próximo PC sem reiniciar a validade.';
+   resetBtn.title=!k.username?'A key ainda não tem conta cadastrada.':k.awaiting_new_device&&!k.hwid_bound?'Há um bloqueio do reset anterior. Clique para liberar o PC antigo e qualquer outro PC.':!k.hwid_bound?'Esta key já está livre para vincular um PC.':'Desvincular o HWID e liberar qualquer PC, inclusive o anterior, sem alterar a validade.';
    resetBtn.setAttribute('aria-label','Redefinir dispositivo da key #'+k.id);
    add(resetBtn,getIcon('reload'),node('span','','Redefinir dispositivo'));
-   resetBtn.disabled=!k.username||!k.hwid_bound;
+   resetBtn.disabled=!k.username||(!k.hwid_bound&&!k.awaiting_new_device);
    resetBtn.addEventListener('click',()=>resetKeyDevice(k));
    add(actionWrap,resetBtn,iconButton('copy','Copiar key',()=>copy(k.key)),iconButton('eye','Ver e gerenciar',()=>openKey(k)));add(actions,actionWrap);
   add(tr,checkbox,keycell,gamecell,usercell,statuscell,expires,created,actions);body.append(tr);
@@ -216,12 +216,12 @@ function openKey(k){
   actionButton('Definir prazo','clock',()=>askHours(k,'set-expiry')),
   actionButton(k.revoked_at?'Desbanir key':'Banir key',k.revoked_at?'check':'ban',()=>performKeyAction(k,k.revoked_at?'unban':'revoke',{},'Confirmar '+(k.revoked_at?'desbanimento':'banimento')+' desta key?')),
  );
- const resetDeviceButton=actionButton('Trocar de PC • bloquear anterior','reload',()=>performKeyAction(k,'reset-device',{mode:'switch'},'Confirma a troca de PC da key #'+k.id+'? O HWID anterior será bloqueado e as sessões antigas invalidadas.'));
+ const resetDeviceButton=actionButton('Redefinir dispositivo • liberar qualquer PC','reload',()=>performKeyAction(k,'reset-device',{mode:'reuse'},'Redefinir o dispositivo da key #'+k.id+'? O vínculo atual e o bloqueio do PC anterior serão removidos. Qualquer PC poderá fazer o próximo login; o primeiro login válido criará o novo vínculo. Sessões antigas serão invalidadas e a validade será mantida.'));
  resetDeviceButton.disabled=!k.username;
  add(actions,resetDeviceButton);
- const reuseButton=actionButton('Liberar PC anterior (permitir reuso)','reload',()=>performKeyAction(k,'reset-device',{mode:'reuse'},'Liberar o PC anterior da key #'+k.id+'? O computador poderá vincular novamente no próximo login. As sessões atuais serão invalidadas e a validade mantida.'));
- reuseButton.disabled=!k.username;
- add(actions,reuseButton);
+ const switchDeviceButton=actionButton('Trocar de PC • bloquear anterior','reload',()=>performKeyAction(k,'reset-device',{mode:'switch'},'Trocar o dispositivo da key #'+k.id+' e bloquear o PC anterior? Somente um PC diferente poderá fazer o próximo login. Sessões antigas serão invalidadas.'));
+ switchDeviceButton.disabled=!k.username;
+ add(actions,switchDeviceButton);
  if(k.username)add(actions,actionButton('Alterar senha da conta','key',()=>{
   const account=$state.accounts.find(a=>a.product===k.product&&Number(a.key_id)===Number(k.id));
   if(!account)return toast('Conta vinculada não encontrada. Atualize os dados e tente novamente.','error');
@@ -240,9 +240,8 @@ function askHours(k,action){
 }
 function resetKeyDevice(k){
  if(!k.username)return toast('Esta key ainda não possui uma conta vinculada.','warning');
- if(!k.hwid_bound&&k.awaiting_new_device)return toast('O reset já foi aplicado. O PC anterior está bloqueado; aguardando o primeiro login no novo PC.','warning');
- if(!k.hwid_bound)return toast('Esta key já está sem dispositivo.','warning');
- return performKeyAction(k,'reset-device',{mode:'switch'},'Redefinir dispositivo da key #'+k.id+' ('+(P[k.product]?.name||k.product)+')? O PC anterior será bloqueado, as sessões antigas invalidadas e o próximo login deverá ser feito no novo PC. A validade da licença será mantida.');
+ if(!k.hwid_bound&&!k.awaiting_new_device)return toast('Esta key já está livre para vincular qualquer PC.','warning');
+ return performKeyAction(k,'reset-device',{mode:'reuse'},'Redefinir dispositivo da key #'+k.id+' ('+(P[k.product]?.name||k.product)+')? O vínculo atual e qualquer bloqueio do reset anterior serão removidos. O PC antigo ou qualquer outro poderá fazer o próximo login. A validade da licença será mantida.');
 }
 async function refreshDeviceStatus(k){
  if(isBusy())return;$state.busy=true;
@@ -264,7 +263,7 @@ async function performKeyAction(k,action,params={},message,kind){
    if(result.hwidBound!==false||!fresh)return toast('Reset aceito, mas não foi possível confirmar o status.','warning');
    if(fresh.hwid_bound)return toast('HWID já foi vinculado novamente após o reset. Confira o PC que fez login.','warning');
    closeDrawer();
-   toast(fresh.awaiting_new_device?'Key #'+k.id+': PC anterior bloqueado. Sem uso até o próximo login em outro PC.':'Dispositivo da key #'+k.id+' redefinido. Status: Sem uso. Sessões antigas invalidadas; validade mantida.');
+   toast(fresh.awaiting_new_device?'Reset aplicado, mas ainda existe bloqueio do PC anterior. Confira a opção de liberação.':'Dispositivo da key #'+k.id+' redefinido. Qualquer PC, inclusive o anterior, pode fazer o próximo login. Sessões antigas invalidadas; validade mantida.');
   }else{closeDrawer();if(loaded)toast('Operação realizada na key #'+k.id);}
  }catch(e){toast(e.message,'error');}finally{$state.busy=false;}
 }
@@ -707,8 +706,8 @@ function wire(){
   if(!username||username.length>64||/[\u0000-\u001f\u007f]/u.test(username))return toast('Informe um usuário de 1 a 64 caracteres. Letras, acentos, espaços e símbolos são aceitos.','error');
   accountAction('rename',{username},'Alterar o nome da conta para '+username+'?');
  });
- $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'switch'},'Trocar de PC? O HWID anterior ficará bloqueado e as sessões serão invalidadas.'));
-  $('account-reuse-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'reuse'},'Liberar HWID, inclusive para o PC anterior? As sessões serão invalidadas.'));
+ $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'reuse'},'Redefinir dispositivo? O PC atual e qualquer bloqueio anterior serão liberados. O PC antigo ou qualquer outro poderá fazer o próximo login. As sessões atuais serão invalidadas.'));
+  $('account-reuse-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'switch'},'Trocar de PC e bloquear o anterior? Somente outro PC poderá fazer o próximo login. As sessões atuais serão invalidadas.'));
  $('account-password-save').addEventListener('click',()=>{
   const password=$('account-password').value;
   if(!password.length||password.length>128||password.includes('\0'))return toast('Informe uma senha de 1 a 128 caracteres.','error');
