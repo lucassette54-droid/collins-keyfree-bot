@@ -10,6 +10,31 @@ test('scrypt hash and AES GCM roundtrip without exposing password or keys in sou
 test('a signed token is scoped to a game and expires',()=>{const t=token({product:'fivem_internal',exp:Date.now()+100000},auth);assert.equal(checkToken(t,auth).product,'fivem_internal');assert.equal(checkToken(t+'h',auth),null);assert.equal(checkToken(token({product:'freefire',exp:Date.now()-1},auth),auth),null);});
 test('Internal registration checks product in SQL, refuses missing key from Internal even if it exists in External',async()=>{const db=mock(async(sql)=>{if(sql.startsWith('SELECT id,revoked_at'))return {rowCount:0,rows:[]};return {rowCount:0,rows:[]};});await assert.rejects(register(db,'fivem_internal',user,auth),e=>e.code==='KEY_UNAVAILABLE');assert.equal(db.statements.find(x=>x.sql.includes('key_hash=$2')).args[0],'fivem_internal');assert.equal(db.statements.at(-1).sql,'ROLLBACK');});
 test('a new Internal key is activated only on registration, not issuance',async()=>{const db=mock(async(sql)=>{if(sql.startsWith('SELECT id,revoked_at'))return {rowCount:1,rows:[{id:12,revoked_at:null,activated_at:null}]};if(sql.includes('SELECT 1 FROM'))return {rowCount:0,rows:[]};if(sql.startsWith('INSERT INTO collins_hub_private.accounts'))return {rowCount:1,rows:[{id:5}]};if(sql.startsWith('UPDATE collins_hub_private.keys SET activated_at'))return {rowCount:1,rows:[{expires_at:'2027-01-01T00:00:00Z'}]};return {rowCount:1,rows:[]};});const r=await register(db,'fivem_internal',user,auth);assert.equal(r.ok,true);assert.ok(db.statements.some(x=>x.sql.includes("activated_at=now(),expires_at=now()+duration_seconds*interval '1 second'")));assert.equal(db.statements.at(-1).sql,'COMMIT');});
+test('repeated activation with the same existing account is accepted after a device reset',async()=>{
+ const pass=digestPassword(user.password),deviceHash=crypto.createHash('sha256').update(user.device).digest('hex');
+ const db=mock(async(sql)=>{
+  if(sql.startsWith('SELECT id,revoked_at'))return {rowCount:1,rows:[{id:12,revoked_at:null,activated_at:'2026-12-10T00:00:00Z'}]};
+  if(sql.startsWith('SELECT id,password_hash FROM collins_hub_private.accounts'))return {rowCount:1,rows:[{id:5,password_hash:pass}]};
+  if(sql.startsWith('SELECT a.id'))return {rowCount:1,rows:[{id:5,password_hash:pass,hwid_hash:null,blocked_hwid_hash:null,session_generation:2,key_id:12,revoked_at:null,expires_at:'2099-01-01T00:00:00Z'}]};
+  if(sql.startsWith('UPDATE collins_hub_private.accounts SET last_login_at'))return {rowCount:1,rows:[{hwid_hash:deviceHash,session_generation:2}]};
+  return {rowCount:1,rows:[]};
+ });
+ const result=await register(db,'fivem_internal',user,auth);
+ assert.equal(result.ok,true);
+ assert.equal(result.product,'fivem_internal');
+ assert.ok(checkToken(result.accessToken,auth));
+ assert.ok(db.statements.some(x=>x.sql==='COMMIT'));
+ assert.ok(!db.statements.some(x=>x.sql.includes('SET activated_at=now()')),'must preserve the original activation and expiry');
+});
+test('repeated activation cannot transfer an activated key to another account',async()=>{
+ const db=mock(async(sql)=>{
+  if(sql.startsWith('SELECT id,revoked_at'))return {rowCount:1,rows:[{id:12,revoked_at:null,activated_at:'2026-12-10T00:00:00Z'}]};
+  if(sql.startsWith('SELECT id,password_hash FROM collins_hub_private.accounts'))return {rowCount:0,rows:[]};
+  return {rowCount:0,rows:[]};
+ });
+ await assert.rejects(register(db,'fivem_internal',user,auth),e=>e.code==='KEY_ALREADY_ACTIVATED');
+ assert.equal(db.statements.at(-1).sql,'ROLLBACK');
+});
 test('Login never queries accounts of another product and requires HWID match',async()=>{const pass=digestPassword(user.password);const db=mock(async(sql)=>{if(sql.startsWith('SELECT a.id'))return {rowCount:1,rows:[{id:5,password_hash:pass,hwid_hash:crypto.createHash('sha256').update(user.device).digest('hex'),key_id:12,revoked_at:null,expires_at:'2099-01-01T00:00:00Z'}]};if(sql.startsWith('UPDATE collins_hub_private.accounts'))return {rowCount:1,rows:[{hwid_hash:crypto.createHash('sha256').update(user.device).digest('hex')}]};return {rowCount:1,rows:[]};});const r=await login(db,'fivem_internal',user,auth);assert.equal(r.ok,true);assert.equal(db.statements.find(x=>x.sql.startsWith('SELECT a.id')).args[0],'fivem_internal');assert.equal(checkToken(r.accessToken,auth).product,'fivem_internal');});
 test('Reset HWID allows a verified password to bind a new device',async()=>{const pass=digestPassword(user.password);const db=mock(async sql=>sql.startsWith('SELECT a.id')?{rowCount:1,rows:[{id:5,password_hash:pass,hwid_hash:null,key_id:12,revoked_at:null,expires_at:'2099-01-01T00:00:00Z'}]}:sql.startsWith('UPDATE collins_hub_private.accounts')?{rowCount:1,rows:[{hwid_hash:crypto.createHash('sha256').update(user.device).digest('hex')}]}:{rowCount:1,rows:[]});await login(db,'fivem_internal',user,auth);assert.ok(db.statements.some(x=>x.sql.includes('hwid_hash=COALESCE(hwid_hash,$2)')));});
 test('admin issuance creates product-bound keys and stores encrypted payloads',async()=>{let counter=1;const db=mock(async(sql)=>sql.startsWith('INSERT INTO collins_hub_private.keys')?{rowCount:1,rows:[{id:counter++}]}:{rowCount:1,rows:[]});const r=await issueKeys(db,{product:'roblox_remote',count:2,label:'teste',hours:1},secret);assert.equal(r.keys.length,2);const inserts=db.statements.filter(x=>x.sql.startsWith('INSERT INTO collins_hub_private.keys'));assert.ok(inserts.every(x=>x.args[0]==='roblox_remote'));assert.ok(inserts.every(x=>!x.args[2].includes('COLL-')));assert.equal(db.statements.at(-1).sql,'COMMIT');});
