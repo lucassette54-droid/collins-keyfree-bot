@@ -72,7 +72,7 @@ test('Account edits are scoped to product and passwords are only stored as hashe
  const response=await adminAccountAction(db.pool,{product:'freefire',id:2,action:'set-password',password:'temporary-password-2026'});
  assert.equal(response.ok,true);
  const select=db.queries.find(x=>x.sql.includes('FOR UPDATE'));assert.deepEqual(select.args,[2,'freefire']);
- const update=db.queries.find(x=>x.sql.includes('password_hash=$2'));assert.ok(update.args[1].startsWith('scrypt
+  const update=db.queries.find(x=>x.sql.includes('password_hash=$2'));assert.ok(update.args[1].startsWith('scrypt$'));assert.match(update.sql,/session_generation=session_generation\+1/);
  assert.notEqual(update.args[1],'temporary-password-2026');
  const audit=db.queries.find(x=>x.sql.includes('.audit('));
  assert.ok(!JSON.stringify(audit.args).includes('temporary-password-2026'));
