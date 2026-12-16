@@ -47,9 +47,9 @@ test('Admin v2 source syntax, section IDs, accessibility, security and animation
 });
 test('Key detail drawer opens the linked account password editor for that exact product and key',async()=>{
  const js=await readFile(new URL('../public/admin.js',import.meta.url),'utf8');
- assert.match(js,/actionButton\\('Alterar senha da conta','key'/);
+ assert.ok(js.includes("actionButton('Alterar senha da conta','key'"));
  assert.ok(js.includes('$state.accounts.find(a=>a.product===k.product&&Number(a.key_id)===Number(k.id))'));
- assert.match(js,/openAccount\\(account\\);\\$\\('account-password'\\)\\.focus\\(\\)/);
+ assert.ok(js.includes("openAccount(account);$('account-password').focus()"));
  assert.ok(js.includes("json('/api/admin/accounts/action','POST',{product:a.product,id:a.id,action,...extras})"));
  assert.ok(js.includes("if(action==='set-password')$('account-password').value=''"));
 });
@@ -152,7 +152,7 @@ test('Six admin product tabs and dropdowns are present and scoped',async()=>{
  assert.ok(html.includes('Free Fire External'));
  assert.ok(html.includes('FiveM External Free'));
 });
-));assert.match(update.sql,/session_generation=session_generation\\+1/);
+));assert.ok(update.sql.includes('session_generation=session_generation+1'));
  assert.notEqual(update.args[1],'temporary-password-2026');
  const audit=db.queries.find(x=>x.sql.includes('.audit('));
  assert.ok(!JSON.stringify(audit.args).includes('temporary-password-2026'));
