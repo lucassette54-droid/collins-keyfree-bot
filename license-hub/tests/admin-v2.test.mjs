@@ -48,7 +48,7 @@ test('Admin v2 source syntax, section IDs, accessibility, security and animation
 test('Key detail drawer opens the linked account password editor for that exact product and key',async()=>{
  const js=await readFile(new URL('../public/admin.js',import.meta.url),'utf8');
  assert.match(js,/actionButton\('Alterar senha da conta','key'/);
- assert.match(js,/$state\.accounts\.find\(a=>a\.product===k\.product&&Number\(a\.key_id\)===Number\(k\.id\)\)/);
+ assert.ok(js.includes('$state.accounts.find(a=>a.product===k.product&&Number(a.key_id)===Number(k.id))'));
  assert.match(js,/openAccount\(account\);\$\('account-password'\)\.focus\(\)/);
  assert.match(js,/json\('\/api\/admin\/accounts\/action','POST',\{product:a\.product,id:a\.id,action,\.\.\.extras\}\)/);
  assert.match(js,/if\(action==='set-password'\)\$\('account-password'\)\.value=''/);
