@@ -222,6 +222,11 @@ function openKey(k){
  const reuseButton=actionButton('Liberar PC anterior (permitir reuso)','reload',()=>performKeyAction(k,'reset-device',{mode:'reuse'},'Liberar o PC anterior da key #'+k.id+'? O computador poderá vincular novamente no próximo login. As sessões atuais serão invalidadas e a validade mantida.'));
  reuseButton.disabled=!k.username;
  add(actions,reuseButton);
+ if(k.username)add(actions,actionButton('Alterar senha da conta','key',()=>{
+  const account=$state.accounts.find(a=>a.product===k.product&&Number(a.key_id)===Number(k.id));
+  if(!account)return toast('Conta vinculada não encontrada. Atualize os dados e tente novamente.','error');
+  openAccount(account);$('account-password').focus();
+ }));
  if(k.username)add(actions,actionButton('Conferir status atualizado','eye',()=>refreshDeviceStatus(k)));
  if(!k.username)add(actions,actionButton('Excluir key','trash',()=>performKeyAction(k,'delete',{},'Excluir DEFINITIVAMENTE esta key não vinculada?','delete'),'btn-outline danger'));
  $('drawer-scrim').classList.remove('hidden');$('detail-drawer').classList.add('is-open');$('detail-drawer').setAttribute('aria-hidden','false');
@@ -333,7 +338,11 @@ async function accountAction(action,extras={},confirmMessage){
    if(result.hwidBound!==false||!fresh)return toast('Reset aceito, mas a verificação do status falhou.','warning');
    if(fresh.hwid_bound)return toast('O dispositivo já se vinculou novamente.','warning');
    closeModal();toast(fresh.awaiting_new_device?'HWID anterior bloqueado. Aguardando novo PC.':'HWID livre, inclusive para o PC anterior. Sessões invalidadas.');
-  }else{closeModal();if(loaded)toast('Conta '+a.username+' atualizada com sucesso.');}
+  }else{
+   if(action==='set-password')$('account-password').value='';
+   closeModal();
+   if(loaded)toast(action==='set-password'?'Senha de '+a.username+' alterada. Sessões anteriores invalidadas; use a nova senha no próximo login.':'Conta '+a.username+' atualizada com sucesso.');
+  }
  }catch(e){toast(e.message,'error');}finally{$state.busy=false;}
 }
 function renderResets(){
