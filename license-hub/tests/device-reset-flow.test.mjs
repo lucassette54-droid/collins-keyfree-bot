@@ -37,6 +37,32 @@ test('account reset supports same-device opt-in and invalidates previous session
  assert.equal(r.awaitingNewDevice,false);assert.equal(r.sessionsInvalidated,true);
  assert.deepEqual(db.calls.find(x=>x.sql.startsWith('UPDATE collins_hub_private.accounts SET')).args,[17,'reuse']);
 });
+test('default reset releases both the current device and any previous block',async()=>{
+ const resetDb=mock(async sql=>{
+  if(sql.startsWith('SELECT k.id'))return {rowCount:1,rows:[{id:2,account_id:17}]};
+  if(sql.startsWith('UPDATE collins_hub_private.accounts SET'))return {rowCount:1,rows:[{hwid_bound:false,awaiting_new_device:false,device_reset_at:'2026-12-16T00:00:00Z'}]};
+  return {rowCount:1,rows:[]};
+ });
+ const reset=await adminAction(resetDb,{id:2,product:'fivem_internal',action:'reset-device'});
+ assert.equal(reset.ok,true);
+ assert.equal(reset.mode,'reuse');
+ assert.equal(reset.awaitingNewDevice,false);
+ assert.deepEqual(resetDb.calls.find(x=>x.sql.startsWith('UPDATE collins_hub_private.accounts SET')).args,[17,'reuse']);
+
+ // The PC whose HWID was previously bound must be allowed to win the next login.
+ const loginDb=mock(async sql=>{
+  if(sql.startsWith('SELECT a.id'))return {rowCount:1,rows:[{
+   id:17,password_hash:digestPassword(user.password),hwid_hash:null,blocked_hwid_hash:null,
+   session_generation:4,key_id:2,revoked_at:null,expires_at:'2099-01-01T00:00:00Z'
+  }]};
+  if(sql.startsWith('UPDATE collins_hub_private.accounts SET last_login_at'))return {rowCount:1,rows:[{hwid_hash:sha(user.device),session_generation:4}]};
+  return {rowCount:1,rows:[]};
+ });
+ const auth=await login(loginDb,'fivem_internal',user,secret);
+ assert.equal(auth.ok,true);
+ assert.equal(checkToken(auth.accessToken,secret).gen,4);
+ assert.deepEqual(loginDb.calls.find(x=>x.sql.startsWith('UPDATE collins_hub_private.accounts SET last_login_at')).args,[17,sha(user.device)]);
+});
 test('removed device cannot claim an unbound transferred account',async()=>{
  const db=mock(async sql=>sql.startsWith('SELECT a.id')?{rowCount:1,rows:[{id:17,password_hash:digestPassword(user.password),hwid_hash:null,blocked_hwid_hash:sha(user.device),session_generation:3,key_id:2,expires_at:'2099-01-01T00:00:00Z'}]}:{rowCount:0,rows:[]});
  await assert.rejects(login(db,'fivem_internal',user,secret),e=>e.code==='DEVICE_REPLACED');
