@@ -159,7 +159,7 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
       if(!licenseSigningKey)throw new Failure(503,'SIGNING_NOT_CONFIGURED','Assinatura de licenca nao configurada.');
       const out=await login(pool,scope,b,authSecret);
       const expiresAt=new Date(out.expiresAt).toISOString();
-      const signedPayload={v:1,product:scope,username:out.username,keyId:out.keyId,expiresAt,challenge:b.challenge,session:out.accessToken};
+      const signedPayload={v:1,product:scope,keyId:out.keyId,expiresAt,challenge:b.challenge,session:out.accessToken};
       const signature=crypto.sign('sha256',Buffer.from(JSON.stringify(signedPayload),'utf8'),{key:licenseSigningKey,dsaEncoding:'ieee-p1363'}).toString('hex');
       return send(res,200,{ok:true,session:out.accessToken,expiresAt,product:out.product,username:out.username,keyId:out.keyId,challenge:b.challenge,signature});
      }
