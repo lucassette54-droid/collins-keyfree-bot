@@ -22,12 +22,15 @@ test('every license row reset releases any PC, including an old blocked PC',asyn
  const js=await readFile(new URL('../public/admin.js',import.meta.url),'utf8');
  const html=await readFile(new URL('../public/admin.html',import.meta.url),'utf8');
  const css=await readFile(new URL('../public/admin.css',import.meta.url),'utf8');
+ const server=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
  assert.match(js,/const resetBtn=node\('button','quick-device-reset'\)/);
  assert.match(js,/resetBtn\.addEventListener\('click',\(\)=>resetKeyDevice\(k\)\)/);
  assert.match(js,/function resetKeyDevice\(k\)\{[\s\S]*?performKeyAction\(k,'reset-device',\{mode:'reuse'\}/);
  assert.match(js,/resetBtn\.disabled=!k\.username\|\|\(!k\.hwid_bound&&!k\.awaiting_new_device\)/);
  assert.match(js,/Redefinir dispositivo • liberar qualquer PC/);
- assert.match(js,/blocked_hwid_hash/);
+ assert.match(server,/async function resetLinkedDevice\(db,accountId,mode='reuse'\)/);
+ assert.match(server,/resetLinkedDevice\(db,row\.account_id,b\.mode\|\|'reuse'\)/);
+ assert.match(server,/blocked_hwid_hash=CASE WHEN \$2='switch' THEN COALESCE\(hwid_hash,blocked_hwid_hash\) ELSE NULL END/);
  assert.match(html,/id="account-reset-hwid">Redefinir dispositivo • liberar qualquer PC/);
  assert.match(html,/id="account-reuse-hwid">Trocar de PC • bloquear anterior/);
  for(const product of ['roblox_remote','freefire','fivem_internal','fivem_external','fivem_paid','freefire_external'])assert.ok(html.includes('data-product="'+product+'"'),product);
