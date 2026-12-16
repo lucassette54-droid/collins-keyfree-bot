@@ -45,6 +45,14 @@ test('Admin v2 source syntax, section IDs, accessibility, security and animation
  assert.doesNotMatch(js,/localStorage|sessionStorage|eval\(/);
  assert.doesNotMatch(html,/COLL-[A-F0-9]{24,32}/);
 });
+test('Key detail drawer opens the linked account password editor for that exact product and key',async()=>{
+ const js=await readFile(new URL('../public/admin.js',import.meta.url),'utf8');
+ assert.ok(js.includes("actionButton('Alterar senha da conta','key'"));
+ assert.ok(js.includes('$state.accounts.find(a=>a.product===k.product&&Number(a.key_id)===Number(k.id))'));
+ assert.ok(js.includes("openAccount(account);$('account-password').focus()"));
+ assert.ok(js.includes("json('/api/admin/accounts/action','POST',{product:a.product,id:a.id,action,...extras})"));
+ assert.ok(js.includes("if(action==='set-password')$('account-password').value=''"));
+});
 test('New admin account and audit routes are protected by the admin cookie',async()=>{
  const previous=process.env.ADMIN_SESSION_SECRET;process.env.ADMIN_SESSION_SECRET=envSecret;
  try{
@@ -64,7 +72,7 @@ test('Account edits are scoped to product and passwords are only stored as hashe
  const response=await adminAccountAction(db.pool,{product:'freefire',id:2,action:'set-password',password:'temporary-password-2026'});
  assert.equal(response.ok,true);
  const select=db.queries.find(x=>x.sql.includes('FOR UPDATE'));assert.deepEqual(select.args,[2,'freefire']);
- const update=db.queries.find(x=>x.sql.includes('password_hash=$2'));assert.ok(update.args[1].startsWith('scrypt$'));
+ const update=db.queries.find(x=>x.sql.includes('password_hash=$2'));assert.ok(update.args[1].startsWith('scrypt$'));assert.ok(update.sql.includes('session_generation=session_generation+1'));
  assert.notEqual(update.args[1],'temporary-password-2026');
  const audit=db.queries.find(x=>x.sql.includes('.audit('));
  assert.ok(!JSON.stringify(audit.args).includes('temporary-password-2026'));
