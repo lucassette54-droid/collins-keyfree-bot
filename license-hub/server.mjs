@@ -38,7 +38,7 @@ function checkProd(p){if(!validProduct(p))throw new Failure(400,'PRODUCT_REQUIRE
 function checkAdminConfig(){if(!process.env.ADMIN_TOKEN||process.env.ADMIN_TOKEN.length<32||!process.env.ADMIN_SESSION_SECRET||process.env.ADMIN_SESSION_SECRET.length<32)throw new Failure(503,'ADMIN_NOT_CONFIGURED','Configure os segredos do administrador no Render.');}
 function maskErr(e){const safe=e instanceof Failure;return {status:safe?e.status:500,body:{ok:false,error:safe?e.code:'INTERNAL_ERROR',message:safe?e.message:'Erro interno. Confira a configuração do servidor.'}};}
 async function audit(pool,p,id,act,details={}){await pool.query(`INSERT INTO ${SCHEMA}.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)`,[p,id||null,act,JSON.stringify(details)]);}
-async function resetLinkedDevice(db,accountId,mode='switch'){
+async function resetLinkedDevice(db,accountId,mode='reuse'){
  if(!['switch','reuse'].includes(mode))throw new Failure(400,'INVALID_RESET_MODE','Selecione troca de PC ou liberação do PC anterior.');
  const q=await db.query(`UPDATE ${SCHEMA}.accounts SET
    blocked_hwid_hash=CASE WHEN $2='switch' THEN COALESCE(hwid_hash,blocked_hwid_hash) ELSE NULL END,
@@ -60,7 +60,7 @@ export async function adminAction(pool,b){
   else if(action==='unban')await db.query(`UPDATE ${SCHEMA}.keys SET revoked_at=NULL WHERE id=$1`,[id]);
   else if(action==='reset-device'){
    if(!row.account_id)throw new Failure(409,'NO_ACCOUNT','A key ainda não possui conta.');
-   deviceResult=await resetLinkedDevice(db,row.account_id,b.mode||'switch');
+   deviceResult=await resetLinkedDevice(db,row.account_id,b.mode||'reuse');
    await db.query(`UPDATE ${SCHEMA}.reset_requests SET state='approved',decided_at=now() WHERE account_id=$1 AND state='pending'`,[row.account_id]);
   }
   else if(action==='rename'){
@@ -108,7 +108,7 @@ export async function adminAccountAction(pool,b){
   if(action==='rename')await db.query('UPDATE '+SCHEMA+'.accounts SET username=$2 WHERE id=$1',[id,username]);
   else if(action==='set-password')await db.query('UPDATE '+SCHEMA+'.accounts SET password_hash=$2,session_generation=session_generation+1 WHERE id=$1',[id,hash]);
   else{
-   deviceResult=await resetLinkedDevice(db,id,b.mode||'switch');
+   deviceResult=await resetLinkedDevice(db,id,b.mode||'reuse');
    await db.query("UPDATE "+SCHEMA+".reset_requests SET state='approved',decided_at=now() WHERE account_id=$1 AND state='pending'",[id]);
   }
   const event=action==='rename'?'account_rename':action==='set-password'?'account_password_reset':'account_device_reset';
@@ -290,7 +290,7 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
      await db.query('BEGIN');
      const q=await db.query(`SELECT r.id,r.account_id,r.state,a.key_id,a.product FROM ${SCHEMA}.reset_requests r JOIN ${SCHEMA}.accounts a ON a.id=r.account_id WHERE r.id=$1 FOR UPDATE OF r`,[id]);
      if(!q.rowCount||q.rows[0].state!=='pending')throw new Failure(404,'RESET_NOT_FOUND');
-     if(b.state==='approved')deviceResult=await resetLinkedDevice(db,q.rows[0].account_id,'switch');
+     if(b.state==='approved')deviceResult=await resetLinkedDevice(db,q.rows[0].account_id,'reuse');
      await db.query(`UPDATE ${SCHEMA}.reset_requests SET state=$2,decided_at=now() WHERE id=$1`,[id,b.state]);
      await db.query(`INSERT INTO ${SCHEMA}.audit(product,key_id,action,details) VALUES($1,$2,$3,$4)`,[q.rows[0].product,q.rows[0].key_id,'reset_'+b.state,JSON.stringify({account_id:q.rows[0].account_id,mode:deviceResult?.mode||null})]);
      await db.query('COMMIT');
