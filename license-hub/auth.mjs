@@ -7,10 +7,22 @@ export async function register(pool,product,input,signingSecret){
  try{
   await db.query('BEGIN');
   const key=await db.query(`SELECT id,revoked_at,activated_at FROM ${S}.keys WHERE product=$1 AND key_hash=$2 FOR UPDATE`,[product,sha(u.key)]);
-  if(!key.rowCount||key.rows[0].revoked_at||key.rows[0].activated_at)throw new Failure(409,'KEY_UNAVAILABLE','Key inválida, já utilizada ou pertencente a outro jogo.');
+  if(!key.rowCount)throw new Failure(409,'KEY_UNAVAILABLE','Key inválida ou pertencente a outro jogo.');
+  if(key.rows[0].revoked_at)throw new Failure(403,'KEY_REVOKED','Esta key está bloqueada. Fale com o suporte.');
+  if(key.rows[0].activated_at){
+   // A reset only releases the device. It does not make an activated key reusable
+   // for a different account. Accept a retry only for the exact existing account.
+   const existing=await db.query(`SELECT id,password_hash FROM ${S}.accounts WHERE product=$1 AND key_id=$2 AND username=$3 FOR UPDATE`,[product,key.rows[0].id,u.username]);
+   if(!existing.rowCount||!verifyPassword(u.password,existing.rows[0].password_hash))
+    throw new Failure(409,'KEY_ALREADY_ACTIVATED','Esta key já foi ativada. Use o usuário e a senha originais da conta vinculada; a key não pode ser cadastrada em outra conta.');
+   await db.query('COMMIT');
+   // Revalidate credentials, expiry and HWID using the normal login path.
+   // This permits a legitimate retry after a device reset without changing activation.
+   return await login(pool,product,input,signingSecret);
+  }
   const used=await db.query(`SELECT 1 FROM ${S}.accounts WHERE product=$1 AND username=$2`,[product,u.username]);
   if(used.rowCount)throw new Failure(409,'USERNAME_USED','Nome de usuário indisponível.');
-  const account=await db.query(`INSERT INTO ${S}.accounts(product,key_id,username,password_hash,hwid_hash) VALUES($1,$2,$3,$4,$5) RETURNING id`,[product,key.rows[0].id,u.username,digestPassword(u.password),u.hwidHash]);
+  await db.query(`INSERT INTO ${S}.accounts(product,key_id,username,password_hash,hwid_hash) VALUES($1,$2,$3,$4,$5) RETURNING id`,[product,key.rows[0].id,u.username,digestPassword(u.password),u.hwidHash]);
   const license=await db.query(`UPDATE ${S}.keys SET activated_at=now(),expires_at=now()+duration_seconds*interval '1 second' WHERE id=$1 AND product=$2 AND activated_at IS NULL RETURNING expires_at`,[key.rows[0].id,product]);
   if(!license.rowCount)throw new Failure(409,'KEY_UNAVAILABLE','Key já utilizada.');
   await db.query(`INSERT INTO ${S}.audit(product,key_id,action) VALUES($1,$2,'register')`,[product,key.rows[0].id]);
