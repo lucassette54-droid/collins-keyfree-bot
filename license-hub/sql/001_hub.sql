@@ -2,7 +2,7 @@
 CREATE SCHEMA IF NOT EXISTS collins_hub_private;
 CREATE TABLE IF NOT EXISTS collins_hub_private.keys (
  id bigserial PRIMARY KEY,
- product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid')),
+ product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid','spoofer_rob_run')),
  key_hash text NOT NULL UNIQUE CHECK (key_hash ~ '^[a-f0-9]{64}$'),
  key_ciphertext text NOT NULL,
  label text NOT NULL DEFAULT '',
@@ -21,7 +21,7 @@ CREATE INDEX IF NOT EXISTS hub_keys_batch ON collins_hub_private.keys(product,ba
 
 CREATE TABLE IF NOT EXISTS collins_hub_private.accounts (
  id bigserial PRIMARY KEY,
- product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid')),
+ product text NOT NULL CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid','spoofer_rob_run')),
  key_id bigint NOT NULL UNIQUE REFERENCES collins_hub_private.keys(id) ON DELETE RESTRICT,
  username text NOT NULL,
  password_hash text NOT NULL,
@@ -35,11 +35,11 @@ CREATE INDEX IF NOT EXISTS hub_accounts_product ON collins_hub_private.accounts(
 ALTER TABLE collins_hub_private.accounts ADD COLUMN IF NOT EXISTS blocked_hwid_hash text;
 ALTER TABLE collins_hub_private.accounts ADD COLUMN IF NOT EXISTS device_reset_at timestamptz;
 ALTER TABLE collins_hub_private.accounts ADD COLUMN IF NOT EXISTS session_generation bigint NOT NULL DEFAULT 0;
--- Add two products without dropping existing keys/accounts.
+-- Extend the allowed products without deleting existing keys/accounts.
 ALTER TABLE collins_hub_private.keys DROP CONSTRAINT IF EXISTS keys_product_check;
-ALTER TABLE collins_hub_private.keys ADD CONSTRAINT keys_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid'));
+ALTER TABLE collins_hub_private.keys ADD CONSTRAINT keys_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid','spoofer_rob_run'));
 ALTER TABLE collins_hub_private.accounts DROP CONSTRAINT IF EXISTS accounts_product_check;
-ALTER TABLE collins_hub_private.accounts ADD CONSTRAINT accounts_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid'));
+ALTER TABLE collins_hub_private.accounts ADD CONSTRAINT accounts_product_check CHECK (product IN ('roblox_remote','freefire','freefire_external','fivem_internal','fivem_external','fivem_paid','spoofer_rob_run'));
 
 CREATE TABLE IF NOT EXISTS collins_hub_private.reset_requests (
  id bigserial PRIMARY KEY,

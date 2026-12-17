@@ -197,6 +197,24 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
       const signature=crypto.sign('sha256',Buffer.from(signedPayloadJson,'utf8'),{key:info.privateKey,dsaEncoding:'ieee-p1363'}).toString('hex');
       return send(res,200,{ok:true,session:out.accessToken,expiresAt,product:out.product,username:out.username,keyId:out.keyId,challenge:b.challenge,signedPayload:signedPayloadJson,signatureAlgorithm:'ECDSA-P256-SHA256',signatureFormat:'ieee-p1363',signature});
      }
+     if(req.method==='POST'&&pathname==='/v2/validate'){
+       throttle(req,30);
+       const b=await body(req);
+       if(typeof b.challenge!=='string'||!/^[a-f0-9]{64}$/.test(b.challenge))
+         throw new Failure(400,'INVALID_CHALLENGE');
+       if(typeof b.session!=='string'||b.session.length>4096)
+         throw new Failure(401,'INVALID_SESSION');
+       const info=getSigningInfo();
+       const out=await validateSession(pool,scope,b.session,authSecret);
+       const signedPayloadJson=JSON.stringify({
+         v:1,product:scope,expiresAt:new Date(out.expiresAt).toISOString(),
+         challenge:b.challenge,sessionSha256:crypto.createHash('sha256').update(b.session).digest('hex')
+       });
+       const signature=crypto.sign('sha256',Buffer.from(signedPayloadJson,'utf8'),
+         {key:info.privateKey,dsaEncoding:'ieee-p1363'}).toString('hex');
+       return send(res,200,{ok:true,product:scope,signedPayload:signedPayloadJson,
+         signatureAlgorithm:'ECDSA-P256-SHA256',signatureFormat:'ieee-p1363',signature});
+     }
      if(req.method==='POST'&&['/v1/login','/v1/register'].includes(pathname)){
       throttle(req,pathname==='/v1/register'?7:15);const b=await body(req);
       // The service's PRODUCT_SCOPE, not the supplied product, controls licensing.

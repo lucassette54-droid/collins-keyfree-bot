@@ -137,11 +137,11 @@ test('Both FiveM product labels are consistent in admin and login views',async()
  }
 });
 
-test('Six admin product tabs and dropdowns are present and scoped',async()=>{
+test('Seven admin product tabs and dropdowns are present and scoped',async()=>{
  const html=await readFile(new URL('../public/admin.html',import.meta.url),'utf8');
  const js=await readFile(new URL('../public/admin.js',import.meta.url),'utf8');
  const app=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
- for(const product of ['fivem_paid','freefire_external']){
+ for(const product of ['fivem_paid','freefire_external','spoofer_rob_run']){
   assert.match(html,new RegExp('data-product="'+product+'"'));
   assert.match(html,new RegExp('data-product-link="'+product+'"'));
   assert.match(html,new RegExp('value="'+product+'"'));
@@ -150,5 +150,6 @@ test('Six admin product tabs and dropdowns are present and scoped',async()=>{
  }
  assert.ok(html.includes('FiveM Pago'));
  assert.ok(html.includes('Free Fire External'));
+ assert.ok(html.includes('SPOOFER ROB RUN'));
  assert.ok(html.includes('FiveM External Free'));
 });
