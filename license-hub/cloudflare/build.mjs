@@ -11,6 +11,8 @@ await Promise.all([
  writeFile(join(dst,"admin.html"),html),
  writeFile(join(dst,"admin.css"),css),
  writeFile(join(dst,"admin.js"),await readFile(join(src,"admin.js"))),
+ writeFile(join(dst,"migration.html"),await readFile(resolve("cloudflare/migration.html"))),
+ writeFile(join(dst,"migration.js"),await readFile(resolve("cloudflare/migration.js"))),
  writeFile(join(dst,"_headers"),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  X-Frame-Options: DENY\n  Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'\n/admin*\n  Cache-Control: no-store\n/\n  Cache-Control: no-store\n"),
 ]);
 console.log("COLLINS_CLOUDFLARE_ADMIN_STATIC_READY "+dst);
