@@ -764,10 +764,13 @@ function wire(){
  });
  $('account-reset-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'reuse'},'Redefinir dispositivo? O PC atual e qualquer bloqueio anterior serão liberados. O PC antigo ou qualquer outro poderá fazer o próximo login. As sessões atuais serão invalidadas.'));
   $('account-reuse-hwid').addEventListener('click',()=>accountAction('reset-device',{mode:'switch'},'Trocar de PC e bloquear o anterior? Somente outro PC poderá fazer o próximo login. As sessões atuais serão invalidadas.'));
- $('account-password-save').addEventListener('click',()=>{
+ $('account-password-save').addEventListener('click',async()=>{
   const password=$('account-password').value;
   if(!password.length||password.length>128||password.includes('\0'))return toast('Informe uma senha de 1 a 128 caracteres.','error');
-  accountAction('set-password',{password},'Redefinir a senha desta conta? O login anterior deixará de funcionar.');
+  if(!window.collinsScrypt)return toast('Recarregue o painel (script de protecao ausente).','error');
+  const salt=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  const proof=await window.collinsScrypt.hex(password,salt);
+  accountAction('set-password',{proof,salt},'Redefinir a senha desta conta? O login anterior deixará de funcionar.');
  });
  document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if($state.ready){setView('keys');$('search-keys').focus();}}
