@@ -292,6 +292,61 @@ async function licenseStateFn(env, product, input) {
   return { status: 'active', payloadBase: { ...base, offlineUntil, session: await makeToken({ aid, kid, product, gen, exp: Math.min(now + 15 * 60000, expMs) }, env.AUTH_SECRET) } };
 }
 
+
+export class BanBus {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.clients = new Map(); }
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === '/broadcast' && request.method === 'POST') {
+      const b = await request.json();
+      let sent = 0;
+      for (const c of this.clients.values()) {
+        if (String(c.kid) === String(b.keyId)) {
+          try { c.controller.enqueue(enc.encode('event: license-state\ndata: ' + JSON.stringify(b.eventData) + '\n\n')); sent++; } catch {}
+        }
+      }
+      return Response.json({ ok: true, sent });
+    }
+    if (url.pathname === '/connect' && request.method === 'POST') {
+      const aid = request.headers.get('x-aid'), kid = request.headers.get('x-kid');
+      const id = crypto.randomUUID();
+      const stream = new ReadableStream({
+        start: (controller) => {
+          this.clients.set(id, { controller, aid, kid });
+          controller.enqueue(enc.encode(': connected\n\n'));
+        },
+        cancel: () => { this.clients.delete(id); }
+      });
+      return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' } });
+    }
+    return new Response('not found', { status: 404 });
+  }
+}
+async function notifyBanBus(env, product, keyId, aidHint) {
+  if (!env.BANBUS || !keyId) return;
+  const row = await env.DB.prepare('SELECT a.id AS aid,a.username,a.hwid_hash,a.session_generation,k.id AS key_id,k.revoked_at,k.expires_at FROM accounts a JOIN keys k ON k.id = a.key_id AND k.product = a.product WHERE k.id = ? AND k.product = ?').bind(keyId, product).first();
+  const now = Date.now();
+  let status = 'relogin';
+  const base = { v: 1, type: 'license-state', product, keyId: Number(keyId), aid: row ? row.aid : (aidHint || 0), gen: row ? Number(row.session_generation || 0) : 0, iat: new Date(now).toISOString(), challenge: '' };
+  if (row) {
+    base.expiresAt = row.expires_at ? toISO(row.expires_at) : null;
+    base.hwidHash = row.hwid_hash || null;
+    base.username = row.username;
+    const expMs = parseDbDate(row.expires_at);
+    if (row.revoked_at) status = 'banned';
+    else if (!row.expires_at || !Number.isFinite(expMs) || expMs <= now) status = 'expired';
+    else {
+      status = 'active';
+      base.offlineUntil = new Date(Math.min(expMs, now + offlineHours(env) * 3600000)).toISOString();
+      base.session = await makeToken({ aid: row.aid, kid: keyId, product, gen: Number(row.session_generation || 0), exp: Math.min(now + 15 * 60000, expMs) }, env.AUTH_SECRET);
+    }
+  }
+  const signedPayload = JSON.stringify(base);
+  const signature = await signPayload(env, signedPayload);
+  const stub = env.BANBUS.get(env.BANBUS.idFromName(product));
+  await stub.fetch('https://banbus/broadcast', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ keyId: Number(keyId), aid: base.aid, eventData: { status, signedPayload, signatureAlgorithm: 'ECDSA-P256-SHA256', signatureFormat: 'ieee-p1363', signature, ...(base.session ? { session: base.session } : {}) } }) });
+}
+
 const authHandler = {
   async fetch(request, env) {
     const scope = String(env.PRODUCT_SCOPE || 'spoofer_rob_run');
@@ -334,6 +389,19 @@ const authHandler = {
         return jsonResp(200, { ok: true, product: scope, signedPayload, signatureAlgorithm: 'ECDSA-P256-SHA256', signatureFormat: 'ieee-p1363', signature });
       }
 
+
+      if (request.method === 'POST' && pathname === '/v2/events') {
+        throttle(ip + ':/v2/events', 30);
+        if (!env.BANBUS) throw new Failure(503, 'BANBUS_NOT_CONFIGURED');
+        const b = await readJson(request);
+        if (typeof b.challenge !== 'string' || !/^[a-f0-9]{64}$/.test(b.challenge)) throw new Failure(400, 'INVALID_CHALLENGE');
+        const st = await licenseStateFn(env, scope, b);
+        const signedPayload = JSON.stringify(st.payloadBase);
+        const signature = await signPayload(env, signedPayload);
+        if (st.status !== 'active') return jsonResp(200, { ok: true, status: st.status, product: scope, signedPayload, signatureAlgorithm: 'ECDSA-P256-SHA256', signatureFormat: 'ieee-p1363', signature });
+        const stub = env.BANBUS.get(env.BANBUS.idFromName(scope));
+        return stub.fetch('https://banbus/connect', { method: 'POST', headers: { 'x-aid': String(st.payloadBase.aid), 'x-kid': String(st.payloadBase.keyId) } });
+      }
       if (request.method === 'POST' && pathname === '/v2/license-state') {
         throttle(ip + ':/v2/license-state', 30);
         const b = await readJson(request);
@@ -450,6 +518,7 @@ async function adminActionFn(env, b) {
     await env.DB.prepare('DELETE FROM keys WHERE id = ?').bind(id).run();
   } else throw new Failure(400, 'ACTION_UNSUPPORTED', 'Ação não permitida.');
   await auditInsert(env, product, id, action, { hours: b.hours || null, ...(deviceResult ? { account_id: row.account_id, mode: deviceResult.mode, sessionsInvalidated: true } : {}) });
+  if (['revoke','unban','reset-device'].includes(action)) { try { await notifyBanBus(env, product, id, row.account_id); } catch {} }
   return { ok: true, ...(deviceResult || {}) };
 }
 async function adminAccountActionFn(env, b) {
@@ -481,6 +550,7 @@ async function adminAccountActionFn(env, b) {
   }
   const event = action === 'rename' ? 'account_rename' : action === 'set-password' ? 'account_password_reset' : 'account_device_reset';
   await auditInsert(env, product, old.key_id, event, action === 'rename' ? { from: old.username, to: username } : { account_id: id, ...(deviceResult ? { mode: deviceResult.mode, sessionsInvalidated: true } : {}) });
+  if (action === 'reset-device' || action === 'set-password') { try { await notifyBanBus(env, product, old.key_id, id); } catch {} }
   return { ok: true, action, accountId: id, ...(deviceResult || {}) };
 }
 async function issueKeysFn(env, b, secret) {
@@ -747,6 +817,7 @@ async function adminFetch(request, env, url) {
       if (b.state === 'approved') deviceResult = await resetLinkedDevice(env, q.account_id, 'reuse');
       await env.DB.prepare('UPDATE reset_requests SET state = ?, decided_at = ? WHERE id = ?').bind(b.state, new Date().toISOString(), id).run();
       await auditInsert(env, q.product, q.key_id, 'reset_' + b.state, { account_id: q.account_id, mode: deviceResult ? deviceResult.mode : null });
+      if (b.state === 'approved') { try { await notifyBanBus(env, q.product, q.key_id, q.account_id); } catch {} }
       return jsonResp(200, { ok: true, ...(deviceResult || {}) });
     }
     throw new Failure(404, 'NOT_FOUND');
