@@ -13,12 +13,13 @@ async function seal(plain,secret,asKey=false){
  if(asKey)return [b64(nonce),b64(data.slice(-16)),b64(data.slice(0,-16))].join(".");
  return {format:"collins-encrypted-v1",nonce:b64(nonce),tag:b64(data.slice(-16)),payload:b64(data.slice(0,-16))};
 }
-async function fixture(withAccount=false,full=false){
+async function fixture(withAccount=false,full=false,idsAsText=false){
  const clear="COLL-"+"A".repeat(32);
  const hash=Buffer.from(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(clear))).toString("hex");
  const row={id:1,product:"spoofer_rob_run",key_hash:hash,key_ciphertext:await seal(clear,source,true),label:"Real",duration_seconds:3600,batch_id:null,issued_duration_seconds:3600,created_at:"2026-12-15T00:00:00.000Z",activated_at:null,expires_at:null,revoked_at:null,last_login_at:null};
  const account={id:1,product:"spoofer_rob_run",key_id:1,username:"example",password_hash:"hashed",hwid_hash:"hashed-hwid",created_at:"2026-12-15T00:00:00Z",last_login_at:null};
  if(full)Object.assign(account,{blocked_hwid_hash:"old-hwid",device_reset_at:"2026-12-16T00:00:00Z",session_generation:3});
+ if(idsAsText){row.id="1";account.id="1";account.key_id="1";account.session_generation="3";}
  const snapshot={format:full?"collins-license-snapshot-v2":"collins-license-snapshot-v1",createdAt:"2026-12-17T00:00:00.000Z",rows:{keys:[row],accounts:withAccount?[account]:[],reset_requests:[],audit:[]}};
  return seal(JSON.stringify(snapshot),source);
 }
@@ -65,4 +66,11 @@ test("full v2 snapshot preserves activated-account HWID security metadata in D1"
  assert.match(accounts.sql,/session_generation/);
  assert.ok(accounts.params.includes(3));
  assert.ok(accounts.params.includes("old-hwid"));
+});
+
+test("Render pg bigint IDs serialized as numeric strings remain valid",async()=>{
+ const inspection=await inspectBackup(await fixture(true,true,true),source);
+ assert.equal(inspection.accountsCanCopy,true);
+ assert.equal(inspection.snapshot.rows.keys[0].id,"1");
+ assert.equal(inspection.snapshot.rows.accounts[0].key_id,"1");
 });
