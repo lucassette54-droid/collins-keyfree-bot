@@ -26,7 +26,8 @@ test("encrypted backup preflight verifies key counts without exposing secrets",a
  assert.equal(r.counts.keys,1);assert.equal(r.counts.accounts,0);assert.equal(r.accountsCanCopy,true);
 });
 test("wrong secret fails closed",async()=>{
- await assert.rejects(()=>inspectBackup(await fixture(),"3".repeat(64)),{code:"BACKUP_DECRYPT_FAILED"});
+ const backup=await fixture();
+ await assert.rejects(()=>inspectBackup(backup,"3".repeat(64)),{code:"BACKUP_DECRYPT_FAILED"});
 });
 test("legacy snapshot with accounts blocks migration to protect HWID resets",async()=>{
  const r=await inspectBackup(await fixture(true),source);
