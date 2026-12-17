@@ -138,7 +138,36 @@ export async function issueKeys(pool,b,secret){
   return {ok:true,product,batchId,keys:out};
  }catch(e){await db.query('ROLLBACK').catch(()=>{});throw e;}finally{db.release();}
 }
+function parseLicenseSigningKey(value){
+ let raw=String(value||'').trim();
+ if(!raw)throw new Failure(503,'SIGNING_NOT_CONFIGURED','Assinatura de licenca nao configurada.');
+ if(raw.startsWith('"')&&raw.endsWith('"')){
+  try{raw=JSON.parse(raw);}catch{}
+ }
+ raw=String(raw).replace(/\\r\\n/g,'\n').replace(/\\n/g,'\n').replace(/\r\n/g,'\n').trim();
+ let key;
+ try{key=crypto.createPrivateKey(raw);}
+ catch{throw new Failure(503,'SIGNING_KEY_INVALID','A chave privada de assinatura está em formato inválido.');}
+ const details=key.asymmetricKeyDetails||{};
+ if(key.asymmetricKeyType!=='ec'||details.namedCurve!=='prime256v1')
+  throw new Failure(503,'SIGNING_KEY_INVALID','A chave de assinatura precisa ser ECDSA P-256.');
+ const publicKey=crypto.createPublicKey(key);
+ const der=publicKey.export({type:'spki',format:'der'});
+ return {
+  privateKey:key,
+  publicKeyPem:publicKey.export({type:'spki',format:'pem'}).toString(),
+  fingerprint:crypto.createHash('sha256').update(der).digest('hex')
+ };
+}
 export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',encSecret=process.env.KEY_ENC_SECRET||'',authSecret=process.env.AUTH_SECRET||'',licenseSigningKey=process.env.LICENSE_SIGNING_PRIVATE_KEY||''}={}){
+ let signingInfo=null;
+ const getSigningInfo=()=>{
+  if(!signingInfo){
+   signingInfo=parseLicenseSigningKey(licenseSigningKey);
+   console.info('COLLINS_LICENSE_SIGNING_READY scope='+scope+' curve=prime256v1 format=ieee-p1363 publicKeySha256='+signingInfo.fingerprint);
+  }
+  return signingInfo;
+ };
  return async(req,res)=>{
   for(const [k,v] of Object.entries(baseHeaders))res.setHeader(k,v);
   let pathname;try{pathname=new URL(req.url,'http://local').pathname;}catch{return send(res,400,{ok:false,error:'INVALID_URL'});}
@@ -153,15 +182,20 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    if(!pool)throw new Failure(503,'DATABASE_NOT_CONFIGURED','Configure DATABASE_URL no Render; o login permanece bloqueado até lá.');
    if(scope!=='admin'){
     if(!validProduct(scope))throw new Failure(503,'PRODUCT_NOT_CONFIGURED');
+    if(req.method==='GET'&&pathname==='/v2/public-key'){
+      const info=getSigningInfo();
+      return send(res,200,{ok:true,product:scope,algorithm:'ECDSA-P256-SHA256',signatureFormat:'ieee-p1363',publicKey:info.publicKeyPem,fingerprint:info.fingerprint});
+     }
     if(req.method==='POST'&&pathname==='/v2/login'){
       throttle(req,15);const b=await body(req);
       if(typeof b.challenge!=='string'||!/^[a-f0-9]{64}$/.test(b.challenge))throw new Failure(400,'INVALID_CHALLENGE');
-      if(!licenseSigningKey)throw new Failure(503,'SIGNING_NOT_CONFIGURED','Assinatura de licenca nao configurada.');
+      const info=getSigningInfo();
       const out=await login(pool,scope,b,authSecret);
       const expiresAt=new Date(out.expiresAt).toISOString();
       const signedPayload={v:1,product:scope,keyId:out.keyId,expiresAt,challenge:b.challenge,session:out.accessToken};
-      const signature=crypto.sign('sha256',Buffer.from(JSON.stringify(signedPayload),'utf8'),{key:licenseSigningKey,dsaEncoding:'ieee-p1363'}).toString('hex');
-      return send(res,200,{ok:true,session:out.accessToken,expiresAt,product:out.product,username:out.username,keyId:out.keyId,challenge:b.challenge,signature});
+      const signedPayloadJson=JSON.stringify(signedPayload);
+      const signature=crypto.sign('sha256',Buffer.from(signedPayloadJson,'utf8'),{key:info.privateKey,dsaEncoding:'ieee-p1363'}).toString('hex');
+      return send(res,200,{ok:true,session:out.accessToken,expiresAt,product:out.product,username:out.username,keyId:out.keyId,challenge:b.challenge,signedPayload:signedPayloadJson,signatureAlgorithm:'ECDSA-P256-SHA256',signatureFormat:'ieee-p1363',signature});
      }
      if(req.method==='POST'&&['/v1/login','/v1/register'].includes(pathname)){
       throttle(req,pathname==='/v1/register'?7:15);const b=await body(req);
