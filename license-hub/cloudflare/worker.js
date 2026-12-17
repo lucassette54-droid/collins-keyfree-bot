@@ -179,7 +179,7 @@ async function loginFn(env, product, input) {
   await DB.prepare('UPDATE keys SET last_login_at = ? WHERE id = ?').bind(new Date().toISOString(), r.key_id).run();
   const gen = Number(bind.session_generation ?? r.session_generation ?? 0);
   const accessToken = await makeToken({ aid: r.id, kid: r.key_id, product, gen, exp: Math.min(Date.now() + 15 * 60_000, expMs) }, env.AUTH_SECRET);
-  return { ok: true, product, username: u.username, keyId: Number(r.key_id), expiresAt: new Date(expMs).toISOString(), lifetime: false, accessToken };
+  return { ok: true, product, username: u.username, keyId: Number(r.key_id), aid: r.id, gen, hwidHash: bind.hwid_hash, expiresAt: new Date(expMs).toISOString(), lifetime: false, accessToken };
 }
 async function requestDeviceResetFn(env, product, input) {
   let u; try { u = await validateIdentity(input, false); } catch { throw new Failure(400, 'INVALID_IDENTITY', 'Dados de login ou dispositivo inválidos.'); }
@@ -249,6 +249,49 @@ async function readJson(req) {
   if (text.length > 30000) throw new Failure(413, 'BODY_TOO_LARGE');
   try { return JSON.parse(text || '{}'); } catch { throw new Failure(400, 'INVALID_JSON'); }
 }
+
+function offlineHours(env) { const n = parseInt(String(env.OFFLINE_HOURS || '72'), 10); return Number.isFinite(n) && n >= 1 && n <= 720 ? n : 72; }
+let publicKeyCache = null;
+async function getPublicKey(env) {
+  if (publicKeyCache) return publicKeyCache;
+  const der = b64urlDecodeLoose(String(env.PUBLIC_KEY_SPKI_B64 || ''));
+  publicKeyCache = await crypto.subtle.importKey('spki', der, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  return publicKeyCache;
+}
+async function licenseStateFn(env, product, input) {
+  const DB = env.DB;
+  let aid = null, kid = null, gen = null, presentedHwid = null;
+  if (typeof input.device === 'string' && input.device) presentedHwid = await sha256hex(input.device);
+  const fromSession = input.session ? await checkToken(input.session, env.AUTH_SECRET) : null;
+  if (fromSession && fromSession.product === product) {
+    aid = Number(fromSession.aid); kid = Number(fromSession.kid); gen = Number(fromSession.gen ?? 0);
+  } else if (input.entitlement && typeof input.entitlement.payload === 'string' && typeof input.entitlement.signature === 'string') {
+    try {
+      const pub = await getPublicKey(env);
+      const okSig = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, hexToBytes(input.entitlement.signature), enc.encode(input.entitlement.payload));
+      if (!okSig) throw new Failure(401, 'INVALID_SESSION');
+      const p = JSON.parse(input.entitlement.payload);
+      if (!p || p.v !== 1 || p.product !== product) throw new Failure(401, 'INVALID_SESSION');
+      aid = Number(p.aid); kid = Number(p.keyId); gen = Number(p.gen ?? 0);
+    } catch (e) { if (e instanceof Failure) throw e; throw new Failure(401, 'INVALID_SESSION'); }
+  } else throw new Failure(401, 'INVALID_SESSION');
+  if (!Number.isSafeInteger(aid) || !Number.isSafeInteger(kid)) throw new Failure(401, 'INVALID_SESSION');
+  const row = await DB.prepare('SELECT a.id AS aid, a.username, a.hwid_hash, a.session_generation, k.id AS key_id, k.revoked_at, k.expires_at FROM accounts a JOIN keys k ON k.id = a.key_id AND k.product = a.product WHERE a.id = ? AND a.key_id = ? AND a.product = ?').bind(aid, kid, product).first();
+  const now = Date.now();
+  const base = { v: 1, type: 'license-state', product, keyId: kid, aid, gen, iat: new Date(now).toISOString(), challenge: input.challenge };
+  if (!row) return { status: 'relogin', payloadBase: base };
+  const expMs = parseDbDate(row.expires_at);
+  base.expiresAt = row.expires_at ? toISO(row.expires_at) : null;
+  base.hwidHash = row.hwid_hash || null;
+  base.username = row.username;
+  if (row.revoked_at) return { status: 'banned', payloadBase: { ...base, revokedAt: toISO(row.revoked_at) } };
+  if (!row.expires_at || !Number.isFinite(expMs) || expMs <= now) return { status: 'expired', payloadBase: base };
+  if (Number(row.session_generation ?? 0) !== gen) return { status: 'relogin', payloadBase: base };
+  if (presentedHwid && row.hwid_hash && presentedHwid !== row.hwid_hash) return { status: 'relogin', payloadBase: base };
+  const offlineUntil = new Date(Math.min(expMs, now + offlineHours(env) * 3600000)).toISOString();
+  return { status: 'active', payloadBase: { ...base, offlineUntil, session: await makeToken({ aid, kid, product, gen, exp: Math.min(now + 15 * 60000, expMs) }, env.AUTH_SECRET) } };
+}
+
 const authHandler = {
   async fetch(request, env) {
     const scope = String(env.PRODUCT_SCOPE || 'spoofer_rob_run');
@@ -276,7 +319,7 @@ const authHandler = {
         if (typeof b.challenge !== 'string' || !/^[a-f0-9]{64}$/.test(b.challenge)) throw new Failure(400, 'INVALID_CHALLENGE');
         const out = await loginFn(env, scope, b);
         const expiresAt = new Date(parseDbDate(out.expiresAt)).toISOString();
-        const signedPayload = JSON.stringify({ v: 1, product: scope, keyId: out.keyId, expiresAt, challenge: b.challenge, session: out.accessToken });
+        const signedPayload = JSON.stringify({ v: 1, product: scope, keyId: out.keyId, expiresAt, challenge: b.challenge, session: out.accessToken, aid: out.aid, gen: out.gen, username: out.username, hwidHash: out.hwidHash, iat: new Date().toISOString(), offlineUntil: new Date(Math.min(new Date(expiresAt).getTime(), Date.now() + offlineHours(env) * 3600000)).toISOString() });
         const signature = await signPayload(env, signedPayload);
         return jsonResp(200, { ok: true, session: out.accessToken, expiresAt, product: out.product, username: out.username, keyId: out.keyId, challenge: b.challenge, signedPayload, signatureAlgorithm: 'ECDSA-P256-SHA256', signatureFormat: 'ieee-p1363', signature });
       }
@@ -289,6 +332,18 @@ const authHandler = {
         const signedPayload = JSON.stringify({ v: 1, product: scope, expiresAt: toISO(out.expiresAt), challenge: b.challenge, sessionSha256: await sha256hex(b.session) });
         const signature = await signPayload(env, signedPayload);
         return jsonResp(200, { ok: true, product: scope, signedPayload, signatureAlgorithm: 'ECDSA-P256-SHA256', signatureFormat: 'ieee-p1363', signature });
+      }
+
+      if (request.method === 'POST' && pathname === '/v2/license-state') {
+        throttle(ip + ':/v2/license-state', 30);
+        const b = await readJson(request);
+        if (typeof b.challenge !== 'string' || !/^[a-f0-9]{64}$/.test(b.challenge)) throw new Failure(400, 'INVALID_CHALLENGE');
+        const st = await licenseStateFn(env, scope, b);
+        const signedPayload = JSON.stringify(st.payloadBase);
+        const signature = await signPayload(env, signedPayload);
+        const resp = { ok: true, status: st.status, product: scope, signedPayload, signatureAlgorithm: 'ECDSA-P256-SHA256', signatureFormat: 'ieee-p1363', signature };
+        if (st.payloadBase.session) resp.session = st.payloadBase.session;
+        return jsonResp(200, resp);
       }
       if (request.method === 'POST' && (pathname === '/v1/login' || pathname === '/v1/register')) {
         throttle(ip + ':' + pathname, pathname === '/v1/register' ? 7 : 15);
