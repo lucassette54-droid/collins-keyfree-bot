@@ -35,6 +35,12 @@ O HTML reaproveita a organização original: barra lateral, métricas, painel de
 
 O `loader.zip` de FiveM chama `POST /v1/register` com `username`, `password`, `device`, `key` e `POST /v1/login` com `username`, `password`, `device`, exatamente as rotas deste serviço. O `license_client.h` ainda aponta para **`collins-key-service.onrender.com`**. Para usar o serviço Internal, altere `kHost` para o host `collins-fivem-internal` criado no Render e recompile o loader. O Remote do `remote.zip` usa um cliente WebSocket `/agent` e um serviço próprio (`vcb-hpd3.onrender.com`) com autenticação adicional. **O executável Remote não passa a usar este serviço automaticamente**: é necessária a integração do protocolo e nova compilação. Seu painel novo já possui a aba Remote e a API de licenças, mas não substitui os endpoints WebSocket originais.
 
+## Login assinado V2 (FiveM Internal)
+
+O escopo `fivem_internal` também oferece `POST /v2/login`, que retorna uma resposta ECDSA P-256 assinada em formato IEEE-P1363. O valor `signedPayload` contém exatamente os bytes JSON cobertos pela assinatura; o cliente deve verificar esse texto, não reconstruir o JSON com serialização própria. `GET /v2/public-key` publica somente a chave pública SPKI correspondente e sua impressão digital SHA-256. A chave privada permanece exclusivamente em `LICENSE_SIGNING_PRIVATE_KEY` no Render.
+
+Esse contrato V2 pertence ao **FiveM Internal**. Os outros produtos continuam usando o contrato V1 até que seus loaders sejam atualizados e recebam a respectiva configuração de assinatura. Um loader antigo que chama V1 ou contém outra chave pública não deve tratar a resposta como autenticada.
+
 ## Keys e contas antigas
 
 Esta migração é **aditiva** e cria `collins_hub_private` vazia. Ela **não migra keys antigas** da `collins_private.licenses`, nem contas antigas e seus hashes de senha, porque copiar dados de maneira automática pode permitir acesso cruzado ou quebrar logins. O External anterior e o Remote anterior continuam independentes. Migração posterior exige revisão de protocolos e credenciais. Todo ZIP desta entrega é um pacote de **site + backend de licenças**, não o executável do jogo.
