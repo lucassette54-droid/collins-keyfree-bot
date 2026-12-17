@@ -754,6 +754,7 @@ function wire(){
 try{document.getElementById('copy-product-text')?.addEventListener('click',async()=>{const t=document.getElementById('product-copy-text');if(!t)return;try{await navigator.clipboard.writeText(t.value);toast('Texto do produto copiado.','success');}catch{t.select();document.execCommand('copy');toast('Texto do produto copiado.','success');}});}catch(e){}
  $('bulk-action').addEventListener('change',updateFormBulk);
  $('bulk-apply').addEventListener('click',executeBulk);
+try{document.getElementById('bulk-delete-selected')?.addEventListener('click',()=>{$('bulk-action').value='delete-force';executeBulk();});}catch(e){}
  $('export-keys').addEventListener('click',()=>exportKeys(filteredKeys()));
  for(const id of ['search-accounts','accounts-product','accounts-status'])$(id).addEventListener(id==='search-accounts'?'input':'change',renderAccounts);
  for(const id of ['search-activity','activity-product'])$(id).addEventListener(id==='search-activity'?'input':'change',renderActivity);
