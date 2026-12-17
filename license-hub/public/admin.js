@@ -557,6 +557,7 @@ function renderLots(){
   add(texts,node('h3','',durationLabel(group.duration)),node('p','',info.name+' • '+group.lots.length+' lote'+(group.lots.length===1?'':'s')+' de geração'));
   add(title,mark,texts);
   add(top,title,node('span','lot-stack-badge',numeric(group.total)+' keys nesta pilha'));
+   add(top,actionButton('Copiar todas as keys','copy',async()=>{try{const data=await api('/api/admin/licenses?product='+encodeURIComponent(group.product));const ks=(data.licenses||[]).filter(k=>Number(k.issued_duration_seconds??k.duration_seconds)===Number(group.duration));if(!ks.length)return toast('Nenhuma key nesta pilha.','warning');const txt=ks.map(k=>k.key).filter(Boolean).join('\n');try{await navigator.clipboard.writeText(txt);}catch(err){const t=document.createElement('textarea');t.value=txt;document.body.append(t);t.select();document.execCommand('copy');t.remove();}toast(ks.length+' keys copiadas.','success');}catch(e){toast(e.message||'Falha ao copiar keys.','error');}},'btn-outline'));
   const badges=node('div','lot-stack-summary');
   for(const [label,value,cls] of [
    ['Disponíveis',group.available,''],
@@ -595,6 +596,7 @@ function renderLots(){
    for(const [name,value] of fields)grid.append(lotDetailField(name,value));
    const controls=node('div','lot-batch-actions');
    add(controls,actionButton('Ver keys deste lote','eye',()=>{$state.lotFocus=lot;switchProduct(lot.product,{preserveLot:true});},'btn-outline'));
+   add(controls,actionButton('Copiar keys deste lote','copy',async()=>{try{const data=await api('/api/admin/licenses?product='+encodeURIComponent(lot.product));const ks=(data.licenses||[]).filter(k=>String(k.batch_id||'')===String(lot.batch_id||'')&&Number(k.issued_duration_seconds??k.duration_seconds)===Number(lot.duration_seconds));if(!ks.length)return toast('Nenhuma key neste lote.','warning');const txt=ks.map(k=>k.key).filter(Boolean).join('\n');try{await navigator.clipboard.writeText(txt);}catch(err){const t=document.createElement('textarea');t.value=txt;document.body.append(t);t.select();document.execCommand('copy');t.remove();}toast(ks.length+' keys do lote copiadas.','success');}catch(e){toast(e.message||'Falha ao copiar keys do lote.','error');}},'btn-outline'));
    add(body,grid,controls);
    add(detail,header,body);list.append(detail);
   }
@@ -754,10 +756,6 @@ function wire(){
 try{document.getElementById('copy-product-text')?.addEventListener('click',async()=>{const t=document.getElementById('product-copy-text');if(!t)return;try{await navigator.clipboard.writeText(t.value);toast('Texto do produto copiado.','success');}catch{t.select();document.execCommand('copy');toast('Texto do produto copiado.','success');}});}catch(e){}
  $('bulk-action').addEventListener('change',updateFormBulk);
  $('bulk-apply').addEventListener('click',executeBulk);
-try{document.getElementById('bulk-delete-selected')?.addEventListener('click',()=>{$('bulk-action').value='delete-force';executeBulk();});}catch(e){}
-async function copyKeysText(ks){const txt=ks.map(k=>k.key).filter(Boolean).join('\n');if(!txt)return toast('Nenhuma key para copiar.','warning');try{await navigator.clipboard.writeText(txt);}catch(err){const t=document.createElement('textarea');t.value=txt;document.body.append(t);t.select();document.execCommand('copy');t.remove();}toast(ks.length+' keys copiadas.','success');}
-try{document.getElementById('copy-selected-keys')?.addEventListener('click',()=>{const ks=getSelectedKeys();if(!ks.length)return toast('Selecione ao menos uma key.','warning');copyKeysText(ks);});}catch(e){}
-try{document.getElementById('copy-all-keys')?.addEventListener('click',()=>{const ks=typeof filteredKeys==='function'?filteredKeys():getKeys();if(!ks.length)return toast('Nenhuma key neste filtro.','warning');copyKeysText(ks);});}catch(e){}
  $('export-keys').addEventListener('click',()=>exportKeys(filteredKeys()));
  for(const id of ['search-accounts','accounts-product','accounts-status'])$(id).addEventListener(id==='search-accounts'?'input':'change',renderAccounts);
  for(const id of ['search-activity','activity-product'])$(id).addEventListener(id==='search-activity'?'input':'change',renderActivity);
