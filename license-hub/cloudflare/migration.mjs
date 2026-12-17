@@ -44,7 +44,7 @@ async function encryptKeyBlob(plain,secret){
  const iv=crypto.getRandomValues(new Uint8Array(12)),buf=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},await key(secret),enc.encode(plain)));
  return [toB64(iv),toB64(buf.slice(-16)),toB64(buf.slice(0,-16))].join(".");
 }
-function strictId(v){return Number.isSafeInteger(v)&&v>0;}
+function strictId(v){if(typeof v==="number")return Number.isSafeInteger(v)&&v>0;return typeof v==="string"&&/^[1-9][0-9]*$/.test(v)&&Number.isSafeInteger(Number(v));}
 function sameKeys(obj,cols){return Object.keys(obj).sort().join(",")===cols.slice().sort().join(",")}
 export async function inspectBackup(envelope,sourceSecret){
  const plain=await decrypt(envelope,sourceSecret);
