@@ -7,6 +7,7 @@ const tables = {
  reset_requests:["id","account_id","state","created_at","decided_at"],
  audit:["id","product","key_id","action","created_at","details"]
 };
+const accountColumnsV2=["id","product","key_id","username","password_hash","hwid_hash","blocked_hwid_hash","device_reset_at","session_generation","created_at","last_login_at"];
 const products = new Set(["roblox_remote","freefire","freefire_external","fivem_internal","fivem_external","fivem_paid","spoofer_rob_run"]);
 export class MigrationError extends Error{constructor(status,code,message){super(message||code);this.status=status;this.code=code;}}
 const error=(status,code,message)=>{throw new MigrationError(status,code,message)};
@@ -49,7 +50,7 @@ export async function inspectBackup(envelope,sourceSecret){
  const plain=await decrypt(envelope,sourceSecret);
  if(plain.length>3*1024*1024)error(413,"BACKUP_TOO_LARGE");
  let b;try{b=JSON.parse(plain)}catch{error(409,"BACKUP_INVALID_JSON")}
- if(b?.format!=="collins-license-snapshot-v1"||!b.rows||typeof b.rows!=="object")error(409,"BACKUP_FORMAT_INVALID");
+ if(!["collins-license-snapshot-v1","collins-license-snapshot-v2"].includes(b?.format)||!b.rows||typeof b.rows!=="object")error(409,"BACKUP_FORMAT_INVALID");
  if(!sameKeys(b.rows,Object.keys(tables)))error(409,"BACKUP_TABLES_MISMATCH");
  const counts={};let total=0;
  for(const [table,cols] of Object.entries(tables)){
@@ -59,7 +60,8 @@ export async function inspectBackup(envelope,sourceSecret){
   for(const row of b.rows[table]){
    if(!row||typeof row!=="object"||!strictId(row.id))error(409,"BACKUP_ID_INVALID");
    const legacy=table==="keys"&&sameKeys(row,cols.filter(x=>!["batch_id","issued_duration_seconds"].includes(x)));
-   if(!sameKeys(row,cols)&&!legacy)error(409,"BACKUP_COLUMNS_INVALID");
+   const accepted=table==="accounts"?sameKeys(row,b.format==="collins-license-snapshot-v2"?accountColumnsV2:cols):sameKeys(row,cols)||legacy;
+   if(!accepted)error(409,"BACKUP_COLUMNS_INVALID");
   }
  }
  const ids=new Set();
@@ -70,7 +72,16 @@ export async function inspectBackup(envelope,sourceSecret){
  }
  // Old Render snapshots omit session_generation, blocked_hwid_hash, device_reset_at.
  // Refuse importing activated accounts because doing so could bypass HWID reset security.
- const accountsCanCopy=counts.accounts===0&&counts.reset_requests===0;
+ const accountsCanCopy=b.format==="collins-license-snapshot-v2"||(counts.accounts===0&&counts.reset_requests===0);
+ if(b.format==="collins-license-snapshot-v2"){
+  const keyProducts=new Map(b.rows.keys.map(k=>[k.id,k.product])),accountIds=new Set();
+  for(const a of b.rows.accounts){
+   if(accountIds.has(a.id)||keyProducts.get(a.key_id)!==a.product||!products.has(a.product)||!Number.isSafeInteger(Number(a.session_generation))||Number(a.session_generation)<0)
+    error(409,"BACKUP_ACCOUNT_INVALID");
+   accountIds.add(a.id);
+  }
+  for(const reset of b.rows.reset_requests)if(!accountIds.has(reset.account_id))error(409,"BACKUP_RESET_INVALID");
+ }
  return {snapshot:b,counts,accountsCanCopy,warning:accountsCanCopy?null:"BACKUP_V1_MISSING_ACCOUNT_SECURITY_FIELDS"};
 }
 export async function copyBackupToD1(env,inspection){
@@ -106,6 +117,10 @@ export async function copyBackupToD1(env,inspection){
   }
  }
  append("keys",keys,tables.keys);
+ if(b.format==="collins-license-snapshot-v2"){
+  append("accounts",b.rows.accounts,accountColumnsV2);
+  append("reset_requests",b.rows.reset_requests,tables.reset_requests);
+ }
  append("audit",b.rows.audit,tables.audit);
  statements.push(db.prepare("INSERT INTO schema_meta(key,value) VALUES(?,?)").bind("real_keys_imported_at",new Date().toISOString()));
  statements.push(db.prepare("INSERT INTO schema_meta(key,value) VALUES(?,?)").bind("real_keys_import_counts",JSON.stringify(inspection.counts)));
