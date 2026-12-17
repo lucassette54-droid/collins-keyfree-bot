@@ -55,13 +55,68 @@ function saveFile(blob,name){
  const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 function csvCell(v){let x=String(v??'');if(/^[\s]*[=+\-@]/.test(x))x="'"+x;return '"'+x.replace(/"/g,'""')+'"';}
+function csvTimestamp(value){
+ if(!value)return '';
+ const d=new Date(value);
+ return Number.isNaN(d.getTime())?'':d.toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'medium'});
+}
+// This function is deliberately read-only: it uses the keys already loaded into
+// memory. It never invokes /api/admin/action, /api/admin/reset, or any delete endpoint.
+// Exporting MUST NOT free a device, reset a session, revoke a key or change a login.
 function exportKeys(rows){
  if(!rows.length)return toast('Não há registros para exportar.','warning');
- const header=['ID','Produto','Key','Identificação','Usuário','Status','Criada em','Ativada em','Expira em','Último login','HWID vinculado'];
- const records=rows.map(k=>[k.id,P[k.product]?.name||k.product,k.key,k.label,k.username||'',statusText[keyStatus(k)],k.created_at||'',k.activated_at||'',k.expires_at||'',k.last_login_at||'',k.hwid_bound?'Sim':'Não']);
- const csv='\uFEFF'+[header,...records].map(row=>row.map(csvCell).join(';')).join('\r\n');
- saveFile(new Blob([csv],{type:'text/csv;charset=utf-8'}),'collins-licencas-'+new Date().toISOString().slice(0,10)+'.csv');
- toast(rows.length+' licenças exportadas para CSV.');
+ const now=new Date();
+ const header=[
+  'ID da licença','Produto / sistema da key','Código completo da key',
+  'Descrição / identificação','Usuário vinculado','Situação da key',
+  'O que significa a situação','Estado da ativação',
+  'Dispositivo vinculado (HWID)','Estado do dispositivo',
+  'Prazo original da licença','Duração original (horas)',
+  'Data de criação','Data de ativação','Validade / vencimento',
+  'Último login','Lote de geração','Observações / vínculo preservado'
+ ];
+ const note=k=>{
+  const state=keyStatus(k);
+  if(k.revoked_at)return 'Licença bloqueada; a exportação não altera o bloqueio.';
+  if(state==='expired')return 'Prazo vencido; exportar não renova a key.';
+  if(k.username)return 'Conta existente mantida: exportar não remove usuário, HWID ou sessão.';
+  return 'Ainda sem usuário; exportar não ativa nem consome a key.';
+ };
+ const readable=k=>{
+  const state=keyStatus(k);
+  if(k.revoked_at)return 'Bloqueada pelo administrador';
+  if(state==='expired')return 'Prazo de validade encerrado';
+  if(k.username&&k.awaiting_new_device)return 'Conta aguardando novo dispositivo';
+  if(k.username)return 'Key ativada e vinculada à conta';
+  return 'Key disponível para primeiro registro';
+ };
+ const records=rows.map(k=>{
+  const seconds=Number(k.issued_duration_seconds??k.duration_seconds??0);
+  const bound=!!k.username;
+  const device=k.awaiting_new_device?'Aguardando novo PC':k.hwid_bound?'PC vinculado':bound?'HWID liberado / sem PC atual':'Ainda não associada a conta';
+  return [
+   k.id,P[k.product]?.name||k.product,k.key||'',k.label||'Sem identificação',
+   k.username||'Nenhum usuário',statusText[keyStatus(k)]||keyStatus(k),readable(k),
+   k.activated_at?'Ativada':'Não ativada',k.hwid_bound?'Sim':'Não',
+   device,durationLabel(seconds),seconds?seconds/3600:'',
+   csvTimestamp(k.created_at),csvTimestamp(k.activated_at),csvTimestamp(k.expires_at),
+   csvTimestamp(k.last_login_at),k.batch_id||'Lote histórico',note(k)
+  ];
+ });
+ const counts=rows.reduce((a,k)=>{const p=P[k.product]?.name||k.product;a[p]=(a[p]||0)+1;return a;},{});
+ const prelude=[
+  ['RELATÓRIO DE LICENÇAS COLLINS','EXPORTAÇÃO SOMENTE LEITURA'],
+  ['Gerado em',csvTimestamp(now.toISOString())],
+  ['Total de licenças neste arquivo',rows.length],
+  ['Produtos incluídos',Object.entries(counts).map(([p,n])=>p+': '+n).join(' | ')],
+  ['Segurança','O arquivo CSV contém as keys; armazene-o em local privado.'],
+  ['Vínculos','Nenhuma licença, conta, dispositivo, HWID, sessão ou validade foi alterada pelo download.'],
+  ['IMPORTANTE','Este CSV serve para consulta e NÃO substitui o backup criptografado .enc para restauração.'],
+  []
+ ];
+ const csv='\uFEFF'+[...prelude,header,...records].map(row=>row.map(csvCell).join(';')).join('\r\n');
+ saveFile(new Blob([csv],{type:'text/csv;charset=utf-8'}),'collins-relatorio-keys-'+new Date().toISOString().slice(0,10)+'.csv');
+ toast(rows.length+' keys exportadas com descrições. Contas e dispositivos foram preservados.');
 }
 function setView(view){
  if(!$('view-'+view))return;
