@@ -338,7 +338,7 @@ async function executeBulk(){
  const params={};
  if(action==='rename'){if(!raw||raw.length>100)return toast('Informe uma identificação válida (até 100 caracteres).','error');params.label=raw;}
  if(action==='extend'||action==='set-expiry'){params.hours=Number(raw);if(!Number.isSafeInteger(params.hours)||params.hours<1||params.hours>87600)return toast('Horas inválidas.','error');}
- if(action==='delete'&&selected.some(k=>k.username))return toast('Exclusão em lote só permite keys sem conta. Filtre por Sem conta.','error');
+ if(action==='delete'&&selected.some(k=>k.username))return toast('Exclusão em lote só permite keys sem conta. Filtre por Sem conta.','error');if(action==='delete-force'&&!confirm('Excluir '+selected.length+' keys E as contas vinculadas? Isso não tem volta.'))return;
   if(action==='reset-device'&&selected.some(k=>!k.username))return toast('Reset em lote exige contas vinculadas.','error');
   if(action==='reset-device')params.mode='reuse';
  if(!confirm('Aplicar "'+$('bulk-action').selectedOptions[0].textContent+'" a '+selected.length+' keys? Esta operação pode afetar acessos ativos.'))return;
