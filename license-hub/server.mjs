@@ -7,6 +7,7 @@ import {register,login,validateSession,requestDeviceReset,Failure} from './auth.
 import {bootstrapSchema} from './schema-init.mjs';
 import {getLots,previewPurge,purgeProduct,PurgeError} from './batches.mjs';
 import {collectBackup,encryptBackup,decryptBackup,restoreBackup} from './backup.mjs';
+import {collectBackupFull} from './backup-full.mjs';
 import {validProduct,products,newKey,sha,encrypt,decrypt,secureEqual,token,checkToken,digestPassword} from './security.mjs';
 const root=dirname(fileURLToPath(import.meta.url));
 const SCHEMA='collins_hub_private';
@@ -254,6 +255,16 @@ export function createHandler(pool,{scope=process.env.PRODUCT_SCOPE||'admin',enc
    }
    if(req.method==='POST'&&pathname==='/api/admin/logout')return send(res,200,{ok:true},{'Set-Cookie':'collins_admin=; HttpOnly; Path=/; SameSite=Strict; Max-Age=0'});
    requireAdmin(req);
+   if(req.method==='GET'&&pathname==='/api/admin/backup-full'){
+    throttle(req,6);
+    // Read-only, transactionally consistent export that includes HWID reset state
+    // and session_generation. No change to existing v1 backup/restore behavior.
+    const ciphertext=encryptBackup(await collectBackupFull(pool),encSecret);
+    const filename='collins-full-v2-'+new Date().toISOString().slice(0,10)+'.enc';
+    res.writeHead(200,{'Content-Type':'application/octet-stream','Cache-Control':'no-store',
+      'Content-Disposition':'attachment; filename="'+filename+'"','Content-Length':ciphertext.length});
+    return res.end(ciphertext);
+   }
    if(req.method==='GET'&&pathname==='/api/admin/backup'){
     throttle(req,8);
     const ciphertext=encryptBackup(await collectBackup(pool),encSecret);
