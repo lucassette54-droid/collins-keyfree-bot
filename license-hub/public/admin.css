@@ -294,3 +294,7 @@ input::placeholder,textarea::placeholder{color:#64748d}input[type=checkbox]{widt
 @media(max-width:1120px){.lots-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:700px){.lots-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.lot-metric{padding:13px}.lot-metric strong{font-size:24px}.lot-stack{padding:16px}.lot-stack-title h3{font-size:15px}.lot-batch-meta{font-size:10px}.lot-filters select{max-width:none;flex:1;min-width:135px}.lot-detail-grid{grid-template-columns:1fr}}
 @media(max-width:390px){.purge-stat-grid{grid-template-columns:1fr 1fr}.lot-stack-top{align-items:flex-start}.lots-summary{grid-template-columns:1fr 1fr}}
+
+.product-copy{margin-top:16px}
+.product-copy textarea{width:100%;min-height:260px;background:#14141c;color:#e9e9ee;border:1px solid #2a2a3a;border-radius:8px;padding:12px;font-family:monospace;font-size:12px;white-space:pre-wrap}
+.product-copy button{margin-top:10px}
