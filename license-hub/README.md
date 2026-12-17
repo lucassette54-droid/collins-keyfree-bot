@@ -58,3 +58,17 @@ Esta migração é **aditiva** e cria `collins_hub_private` vazia. Ela **não mi
 As duas novas categorias têm escopos próprios no banco e `AUTH_SECRET` independente. Todos usam `/v1/login`, `/v1/register`, `/v1/validate`, `/v1/session/verify` e `/v1/device-reset-requests` (os últimos dois para compatibilidade com o cliente C++ WinHTTP). O produto é definido no ambiente Render, nunca confiado no corpo da requisição.
 
 **Importante:** os dois ZIPs originais são projetos C++ para Windows, não serviços Node.js. A API de login roda no Node.js do Render. É preciso recompilar os clientes C++ modificados no Windows; executáveis antigos nos ZIPs ainda apontam ao domínio anterior. Não comite os projetos completos, executáveis e arquivos de build no repositório GitHub público.
+
+
+## Novo produto: SPOOFER ROB RUN
+
+O produto `spoofer_rob_run` é um escopo de licença independente dos produtos existentes. No painel administrativo, há uma nova entrada na lateral, um filtro de keys e opções nos formulários de geração, lotes, contas, pedidos de HWID e histórico. As chaves de outros produtos não são aceitas nesse escopo.
+
+**Antes de publicar:**
+1. Revisar e aprovar o pull request no GitHub.
+2. Fazer backup da base atual e aplicar a atualização aditiva de `sql/001_hub.sql` usando o procedimento de migração já existente (o serviço administrativo usa `AUTO_MIGRATE_DB=true`).
+3. Criar o serviço `collins-licenses-spoofer-rob-run` no Render (o `render.yaml` descreve o novo serviço, mas não o cria sozinho).
+4. Configurar a conexão privada de banco e `AUTH_SECRET`, sem colocar segredos no GitHub.
+5. Testar `/health`, cadastro, login, validação e isolamento de keys antes de apontar um cliente para o serviço.
+
+A adição da categoria ao painel **não** recompila nem conecta automaticamente nenhum executável Spoofer. A integração do cliente requer uma alteração separada para usar a URL correta de API.
