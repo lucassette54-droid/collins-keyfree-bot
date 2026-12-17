@@ -755,6 +755,9 @@ try{document.getElementById('copy-product-text')?.addEventListener('click',async
  $('bulk-action').addEventListener('change',updateFormBulk);
  $('bulk-apply').addEventListener('click',executeBulk);
 try{document.getElementById('bulk-delete-selected')?.addEventListener('click',()=>{$('bulk-action').value='delete-force';executeBulk();});}catch(e){}
+async function copyKeysText(ks){const txt=ks.map(k=>k.key).filter(Boolean).join('\n');if(!txt)return toast('Nenhuma key para copiar.','warning');try{await navigator.clipboard.writeText(txt);}catch(err){const t=document.createElement('textarea');t.value=txt;document.body.append(t);t.select();document.execCommand('copy');t.remove();}toast(ks.length+' keys copiadas.','success');}
+try{document.getElementById('copy-selected-keys')?.addEventListener('click',()=>{const ks=getSelectedKeys();if(!ks.length)return toast('Selecione ao menos uma key.','warning');copyKeysText(ks);});}catch(e){}
+try{document.getElementById('copy-all-keys')?.addEventListener('click',()=>{const ks=typeof filteredKeys==='function'?filteredKeys():getKeys();if(!ks.length)return toast('Nenhuma key neste filtro.','warning');copyKeysText(ks);});}catch(e){}
  $('export-keys').addEventListener('click',()=>exportKeys(filteredKeys()));
  for(const id of ['search-accounts','accounts-product','accounts-status'])$(id).addEventListener(id==='search-accounts'?'input':'change',renderAccounts);
  for(const id of ['search-activity','activity-product'])$(id).addEventListener(id==='search-activity'?'input':'change',renderActivity);
