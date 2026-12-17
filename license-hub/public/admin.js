@@ -751,6 +751,7 @@ function wire(){
   for(const k of filteredKeys().slice(($state.page-1)*$state.perPage,$state.page*$state.perPage))$state.selected.add(refKey(k));renderKeys();
  });
  $('clear-selected').addEventListener('click',()=>{$state.selected.clear();renderKeys();});
+try{document.getElementById('copy-product-text')?.addEventListener('click',async()=>{const t=document.getElementById('product-copy-text');if(!t)return;try{await navigator.clipboard.writeText(t.value);toast('Texto do produto copiado.','success');}catch{t.select();document.execCommand('copy');toast('Texto do produto copiado.','success');}});}catch(e){}
  $('bulk-action').addEventListener('change',updateFormBulk);
  $('bulk-apply').addEventListener('click',executeBulk);
  $('export-keys').addEventListener('click',()=>exportKeys(filteredKeys()));
