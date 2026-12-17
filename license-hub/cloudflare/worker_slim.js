@@ -1,5 +1,5 @@
-const ASSETS_B64 = {"index.html": "PCFkb2N0eXBlIGh0bWw+PGh0bWwgbGFuZz0icHQtQlIiPjxoZWFkPjxtZXRhIGNoYXJzZXQ9InV0Zi04Ij48bWV0YSBuYW1lPSJ2aWV3cG9ydCIgY29udGVudD0id2lkdGg9ZGV2aWNlLXdpZHRoLGluaXRpYWwtc2NhbGU9MSI+PHRpdGxlPkNvbGxpbnMgfCBBY2Vzc288L3RpdGxlPjxsaW5rIHJlbD0ic3R5bGVzaGVldCIgaHJlZj0iL3N0eWxlcy5jc3MiPjxzY3JpcHQgc3JjPSIvYXBwLmpzIiBkZWZlcj48L3NjcmlwdD48L2hlYWQ+PGJvZHk+PG1haW4gY2xhc3M9InNoZWxsIj48c2VjdGlvbiBjbGFzcz0icGFuZWwiPjxkaXYgY2xhc3M9ImJhZGdlIj5DIC8gQ09MTElOUyBDT05UUk9MPC9kaXY+PGgxIGlkPSJoZWFkaW5nIj5MaWNlbsOnYXMgQ29sbGluczwvaDE+PHAgaWQ9InN1YnRpdGxlIj5DYWRhc3RybyBlIGxvZ2luIHNlZ3Vyb3MgcGFyYSBvIHNldSBwcm9kdXRvLjwvcD48ZGl2IGNsYXNzPSJzd2l0Y2giPjxidXR0b24gaWQ9ImxvZ2luVGFiIiBjbGFzcz0iYWN0aXZlIiB0eXBlPSJidXR0b24iPkVudHJhcjwvYnV0dG9uPjxidXR0b24gaWQ9InJlZ2lzdGVyVGFiIiB0eXBlPSJidXR0b24iPkF0aXZhciBrZXk8L2J1dHRvbj48L2Rpdj48Zm9ybSBpZD0iYXV0aEZvcm0iIGF1dG9jb21wbGV0ZT0ib24iPjxsYWJlbD5Vc3XDoXJpbzxpbnB1dCBpZD0idXNlcm5hbWUiIG5hbWU9InVzZXJuYW1lIiBtaW5sZW5ndGg9IjMiIG1heGxlbmd0aD0iNDAiIGF1dG9jb21wbGV0ZT0idXNlcm5hbWUiIHJlcXVpcmVkPjwvbGFiZWw+PGxhYmVsPlNlbmhhPGlucHV0IGlkPSJwYXNzd29yZCIgbmFtZT0icGFzc3dvcmQiIHR5cGU9InBhc3N3b3JkIiBtaW5sZW5ndGg9IjgiIG1heGxlbmd0aD0iMTI4IiBhdXRvY29tcGxldGU9ImN1cnJlbnQtcGFzc3dvcmQiIHJlcXVpcmVkPjwvbGFiZWw+PGxhYmVsPklkZW50aWZpY2Fkb3IgZG8gZGlzcG9zaXRpdm88aW5wdXQgaWQ9ImRldmljZSIgbmFtZT0iZGV2aWNlIiBtaW5sZW5ndGg9IjgiIG1heGxlbmd0aD0iMjU2IiBwbGFjZWhvbGRlcj0iSFdJRCBkbyBsb2FkZXIiIHJlcXVpcmVkPjwvbGFiZWw+PGxhYmVsIGlkPSJrZXlXcmFwIiBjbGFzcz0iaGlkZGVuIj5LZXkgZGUgYXRpdmHDp8OjbzxpbnB1dCBpZD0ia2V5IiBuYW1lPSJrZXkiIHBsYWNlaG9sZGVyPSJDT0xMLS4uLiIgYXV0b2NvbXBsZXRlPSJvZmYiPjwvbGFiZWw+PGJ1dHRvbiB0eXBlPSJzdWJtaXQiIGNsYXNzPSJzdWJtaXQiIGlkPSJzdWJtaXQiPkVudHJhcjwvYnV0dG9uPjwvZm9ybT48ZGl2IGlkPSJtZXNzYWdlIiByb2xlPSJzdGF0dXMiIGFyaWEtbGl2ZT0icG9saXRlIj48L2Rpdj48c21hbGw+TyBwcmF6byBkYSBrZXkgY29tZcOnYSBzb21lbnRlIHF1YW5kbyBvIGNhZGFzdHJvIMOpIGNvbmNsdcOtZG8uIEtleXMgZGUgb3V0cm9zIGpvZ29zIG7Do28gZnVuY2lvbmFtIGFxdWkuPC9zbWFsbD48L3NlY3Rpb24+PC9tYWluPjwvYm9keT48L2h0bWw+Cg==", "app.js": "KCgpPT57J3VzZSBzdHJpY3QnO2xldCBtb2RlPSdsb2dpbicsc2NvcGU9Jyc7Y29uc3QgJD1pZD0+ZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoaWQpO2NvbnN0IGxhYmVscz17cm9ibG94X3JlbW90ZTonUmVtb3RlIC8gUm9ibG94JyxmcmVlZmlyZTonRnJlZSBGaXJlJyxmaXZlbV9pbnRlcm5hbDonSW50ZXJuYWwgRml2ZU0nLGZpdmVtX2V4dGVybmFsOidGaXZlTSBFeHRlcm5hbCBGcmVlJyxmaXZlbV9wYWlkOidGaXZlTSBQYWdvJyxmcmVlZmlyZV9leHRlcm5hbDonRnJlZSBGaXJlIEV4dGVybmFsJyxzcG9vZmVyX3JvYl9ydW46J1NQT09GRVIgUk9CIFJVTid9OwpmdW5jdGlvbiBmbGlwKG5leHQpe21vZGU9bmV4dDskKCdsb2dpblRhYicpLmNsYXNzTGlzdC50b2dnbGUoJ2FjdGl2ZScsbW9kZT09PSdsb2dpbicpOyQoJ3JlZ2lzdGVyVGFiJykuY2xhc3NMaXN0LnRvZ2dsZSgnYWN0aXZlJyxtb2RlPT09J3JlZ2lzdGVyJyk7JCgna2V5V3JhcCcpLmNsYXNzTGlzdC50b2dnbGUoJ2hpZGRlbicsbW9kZT09PSdsb2dpbicpOyQoJ2tleScpLnJlcXVpcmVkPW1vZGU9PT0ncmVnaXN0ZXInOyQoJ3N1Ym1pdCcpLnRleHRDb250ZW50PW1vZGU9PT0nbG9naW4nPydFbnRyYXInOidDYWRhc3RyYXIgZSBhdGl2YXIga2V5JzskKCdwYXNzd29yZCcpLmF1dG9jb21wbGV0ZT1tb2RlPT09J2xvZ2luJz8nY3VycmVudC1wYXNzd29yZCc6J25ldy1wYXNzd29yZCc7JCgnbWVzc2FnZScpLnRleHRDb250ZW50PScnO30KJCgnbG9naW5UYWInKS5vbmNsaWNrPSgpPT5mbGlwKCdsb2dpbicpOyQoJ3JlZ2lzdGVyVGFiJykub25jbGljaz0oKT0+ZmxpcCgncmVnaXN0ZXInKTsKZmV0Y2goJy9hcGkvc2l0ZScpLnRoZW4ocj0+ci5qc29uKCkpLnRoZW4oZD0+e3Njb3BlPWQuc2NvcGU7JCgnaGVhZGluZycpLnRleHRDb250ZW50PSdDT0xMSU5TICcrKGxhYmVsc1tzY29wZV18fCdMaWNlbsOnYXMnKTtkb2N1bWVudC50aXRsZT0obGFiZWxzW3Njb3BlXXx8J0NvbGxpbnMnKSsnIHwgQ29sbGlucyc7JCgnc3VidGl0bGUnKS50ZXh0Q29udGVudD0nTG9naW4gZXhjbHVzaXZvIHBhcmEgJysobGFiZWxzW3Njb3BlXXx8c2NvcGUpKycuJzt9KS5jYXRjaCgoKT0+e30pOwokKCdhdXRoRm9ybScpLmFkZEV2ZW50TGlzdGVuZXIoJ3N1Ym1pdCcsYXN5bmMgZT0+e2UucHJldmVudERlZmF1bHQoKTskKCdzdWJtaXQnKS5kaXNhYmxlZD10cnVlO2NvbnN0IG1zZz0kKCdtZXNzYWdlJyk7bXNnLmNsYXNzTGlzdC5yZW1vdmUoJ2Vycm9yJyk7bXNnLnRleHRDb250ZW50PSdWZXJpZmljYW5kby4uLic7dHJ5e2NvbnN0IGRhdGE9e3VzZXJuYW1lOiQoJ3VzZXJuYW1lJykudmFsdWUscGFzc3dvcmQ6JCgncGFzc3dvcmQnKS52YWx1ZSxkZXZpY2U6JCgnZGV2aWNlJykudmFsdWV9O2lmKG1vZGU9PT0ncmVnaXN0ZXInKWRhdGEua2V5PSQoJ2tleScpLnZhbHVlO2NvbnN0IHI9YXdhaXQgZmV0Y2goJy92MS8nKyhtb2RlPT09J3JlZ2lzdGVyJz8ncmVnaXN0ZXInOidsb2dpbicpLHttZXRob2Q6J1BPU1QnLGhlYWRlcnM6eydDb250ZW50LVR5cGUnOidhcHBsaWNhdGlvbi9qc29uJ30sYm9keTpKU09OLnN0cmluZ2lmeShkYXRhKX0pO2NvbnN0IHJlc3VsdD1hd2FpdCByLmpzb24oKTtpZighci5vayl0aHJvdyBFcnJvcihyZXN1bHQubWVzc2FnZXx8cmVzdWx0LmVycm9yfHwnRmFsaGEgbm8gc2Vydmlkb3InKTttc2cudGV4dENvbnRlbnQ9bW9kZT09PSdyZWdpc3Rlcic/J0tleSBhdGl2YWRhLiBBIHZhbGlkYWRlIGNvbWXDp291IGFnb3JhLiBGYcOnYSBsb2dpbi4nOidBY2Vzc28gYXV0b3JpemFkby4gVmFsaWRhZGUgYXTDqSAnK25ldyBEYXRlKHJlc3VsdC5leHBpcmVzQXQpLnRvTG9jYWxlU3RyaW5nKCdwdC1CUicpO2lmKG1vZGU9PT0ncmVnaXN0ZXInKWZsaXAoJ2xvZ2luJyk7fWNhdGNoKGVycil7bXNnLnRleHRDb250ZW50PWVyci5tZXNzYWdlO21zZy5jbGFzc0xpc3QuYWRkKCdlcnJvcicpO31maW5hbGx5eyQoJ3N1Ym1pdCcpLmRpc2FibGVkPWZhbHNlO319KTtmbGlwKCdsb2dpbicpO30pKCk7Cg==", "styles.css": "Kntib3gtc2l6aW5nOmJvcmRlci1ib3h9Ym9keXttYXJnaW46MDttaW4taGVpZ2h0OjEwMHZoO2JhY2tncm91bmQ6cmFkaWFsLWdyYWRpZW50KGNpcmNsZSBhdCAxNSUgMTAlLCMyMzMzNGQsdHJhbnNwYXJlbnQgNDIlKSwjMDkwZTE3O2NvbG9yOiNlZGYyZjg7Zm9udDoxNXB4LzEuNSBJbnRlcixzeXN0ZW0tdWksc2Fucy1zZXJpZn0uc2hlbGx7bWluLWhlaWdodDoxMDB2aDtkaXNwbGF5OmdyaWQ7cGxhY2UtaXRlbXM6Y2VudGVyO3BhZGRpbmc6MjBweH0ucGFuZWx7d2lkdGg6bWluKDQ3MHB4LDEwMCUpO3BhZGRpbmc6MzZweDtiYWNrZ3JvdW5kOiMxMjFhMjg7Ym9yZGVyOjFweCBzb2xpZCAjMmEzNzRhO2JvcmRlci1yYWRpdXM6MThweDtib3gtc2hhZG93OjAgMjhweCA5MHB4ICMwMDA5fS5iYWRnZXtjb2xvcjojYzhhYjcyO2ZvbnQtc2l6ZToxMXB4O2xldHRlci1zcGFjaW5nOi4yZW07Zm9udC13ZWlnaHQ6OTAwfWgxe2ZvbnQtc2l6ZTozNHB4O21hcmdpbjoxNHB4IDAgM3B4fXAsc21hbGx7Y29sb3I6Izk0YTNiOH1zbWFsbHtmb250LXNpemU6MTFweDtkaXNwbGF5OmJsb2NrO21hcmdpbi10b3A6MThweH0uc3dpdGNoe2Rpc3BsYXk6ZmxleDtnYXA6OHB4O21hcmdpbjoyNHB4IDB9LnN3aXRjaCBidXR0b257ZmxleDoxO3BhZGRpbmc6MTJweDtiYWNrZ3JvdW5kOiMwYjEyMjE7Y29sb3I6IzljYWJjMTtib3JkZXI6MXB4IHNvbGlkICMzMDQwNTc7Ym9yZGVyLXJhZGl1czo5cHg7Y3Vyc29yOnBvaW50ZXJ9LnN3aXRjaCBidXR0b24uYWN0aXZle2JhY2tncm91bmQ6I2M4YWI3Mjtib3JkZXItY29sb3I6I2M4YWI3Mjtjb2xvcjojMTQxYTIwO2ZvbnQtd2VpZ2h0OjgwMH1mb3Jte2Rpc3BsYXk6Z3JpZDtnYXA6MTZweH1sYWJlbHtkaXNwbGF5OmdyaWQ7Z2FwOjdweDtmb250LXdlaWdodDo3MDA7Zm9udC1zaXplOjEycHh9aW5wdXR7cGFkZGluZzoxM3B4IDEycHg7YmFja2dyb3VuZDojMGExMzIxO2NvbG9yOiNmZmY7Ym9yZGVyOjFweCBzb2xpZCAjMzU0NTVjO2JvcmRlci1yYWRpdXM6OXB4O2ZvbnQ6aW5oZXJpdH1pbnB1dDpmb2N1c3tvdXRsaW5lOjFweCBzb2xpZCAjYzhhYjcyfS5zdWJtaXR7cGFkZGluZzoxNHB4O2JhY2tncm91bmQ6I2M4YWI3Mjtjb2xvcjojMTcxNzE5O2JvcmRlcjowO2JvcmRlci1yYWRpdXM6OXB4O2ZvbnQtd2VpZ2h0OjgwMDtjdXJzb3I6cG9pbnRlcjttYXJnaW4tdG9wOjZweH0uaGlkZGVue2Rpc3BsYXk6bm9uZX0jbWVzc2FnZXttYXJnaW4tdG9wOjE2cHg7bWluLWhlaWdodDoyNnB4O2NvbG9yOiM5YWUzZDY7b3ZlcmZsb3ctd3JhcDphbnl3aGVyZX0jbWVzc2FnZS5lcnJvcntjb2xvcjojZjZhMGE4fQo="};
-const FILES = new Map([["/admin","admin.html"],["/admin.html","admin.html"],["/admin.js","admin.js"],["/admin.css","admin.css"],["/","index.html"],["/index.html","index.html"],["/app.js","app.js"],["/styles.css","styles.css"]]);
+const ASSETS_B64 = {"index.html": "c3VjY2Vzc2Z1bGx5IGRvd25sb2FkZWQgdGV4dCBmaWxlIChTSEE6IDBjMTJmYzllMGJlZWY1NDg0NjY5Njg2OTI3NjQwNTZhY2ZkMjc0M2IpCjwhZG9jdHlwZSBodG1sPjxodG1sIGxhbmc9InB0LUJSIj48aGVhZD48bWV0YSBjaGFyc2V0PSJ1dGYtOCI+PG1ldGEgbmFtZT0idmlld3BvcnQiIGNvbnRlbnQ9IndpZHRoPWRldmljZS13aWR0aCxpbml0aWFsLXNjYWxlPTEiPjx0aXRsZT5Db2xsaW5zIHwgQWNlc3NvPC90aXRsZT48bGluayByZWw9InN0eWxlc2hlZXQiIGhyZWY9Ii9zdHlsZXMuY3NzIj48c2NyaXB0IHNyYz0iL3NjcnlwdC5qcyI+PC9zY3JpcHQ+PHNjcmlwdCBzcmM9Ii9hcHAuanMiIGRlZmVyPjwvc2NyaXB0PjwvaGVhZD48Ym9keT48bWFpbiBjbGFzcz0ic2hlbGwiPjxzZWN0aW9uIGNsYXNzPSJwYW5lbCI+PGRpdiBjbGFzcz0iYmFkZ2UiPkMgLyBDT0xMSU5TIENPTlRST0w8L2Rpdj48aDEgaWQ9ImhlYWRpbmciPkxpY2Vuw6dhcyBDb2xsaW5zPC9oMT48cCBpZD0ic3VidGl0bGUiPkNhZGFzdHJvIGUgbG9naW4gc2VndXJvcyBwYXJhIG8gc2V1IHByb2R1dG8uPC9wPjxkaXYgY2xhc3M9InN3aXRjaCI+PGJ1dHRvbiBpZD0ibG9naW5UYWIiIGNsYXNzPSJhY3RpdmUiIHR5cGU9ImJ1dHRvbiI+RW50cmFyPC9idXR0b24+PGJ1dHRvbiBpZD0icmVnaXN0ZXJUYWIiIHR5cGU9ImJ1dHRvbiI+QXRpdmFyIGtleTwvYnV0dG9uPjwvZGl2Pjxmb3JtIGlkPSJhdXRoRm9ybSIgYXV0b2NvbXBsZXRlPSJvbiI+PGxhYmVsPlVzdcOhcmlvPGlucHV0IGlkPSJ1c2VybmFtZSIgbmFtZT0idXNlcm5hbWUiIG1pbmxlbmd0aD0iMyIgbWF4bGVuZ3RoPSI0MCIgYXV0b2NvbXBsZXRlPSJ1c2VybmFtZSIgcmVxdWlyZWQ+PC9sYWJlbD48bGFiZWw+U2VuaGE8aW5wdXQgaWQ9InBhc3N3b3JkIiBuYW1lPSJwYXNzd29yZCIgdHlwZT0icGFzc3dvcmQiIG1pbmxlbmd0aD0iOCIgbWF4bGVuZ3RoPSIxMjgiIGF1dG9jb21wbGV0ZT0iY3VycmVudC1wYXNzd29yZCIgcmVxdWlyZWQ+PC9sYWJlbD48bGFiZWw+SWRlbnRpZmljYWRvciBkbyBkaXNwb3NpdGl2bzxpbnB1dCBpZD0iZGV2aWNlIiBuYW1lPSJkZXZpY2UiIG1pbmxlbmd0aD0iOCIgbWF4bGVuZ3RoPSIyNTYiIHBsYWNlaG9sZGVyPSJIV0lEIGRvIGxvYWRlciIgcmVxdWlyZWQ+PC9sYWJlbD48bGFiZWwgaWQ9ImtleVdyYXAiIGNsYXNzPSJoaWRkZW4iPktleSBkZSBhdGl2YcOnw6NvPGlucHV0IGlkPSJrZXkiIG5hbWU9ImtleSIgcGxhY2Vob2xkZXI9IkNPTEwtLi4uIiBhdXRvY29tcGxldGU9Im9mZiI+PC9sYWJlbD48YnV0dG9uIHR5cGU9InN1Ym1pdCIgY2xhc3M9InN1Ym1pdCIgaWQ9InN1Ym1pdCI+RW50cmFyPC9idXR0b24+PC9mb3JtPjxkaXYgaWQ9Im1lc3NhZ2UiIHJvbGU9InN0YXR1cyIgYXJpYS1saXZlPSJwb2xpdGUiPjwvZGl2PjxzbWFsbD5PIHByYXpvIGRhIGtleSBjb21lw6dhIHNvbWVudGUgcXVhbmRvIG8gY2FkYXN0cm8gw6kgY29uY2x1w61kby4gS2V5cyBkZSBvdXRyb3Mgam9nb3MgbsOjbyBmdW5jaW9uYW0gYXF1aS48L3NtYWxsPjwvc2VjdGlvbj48L21haW4+PC9ib2R5PjwvaHRtbD4K", "app.js": "KCgpPT57J3VzZSBzdHJpY3QnO2xldCBtb2RlPSdsb2dpbicsc2NvcGU9Jyc7Y29uc3QgJD1pZD0+ZG9jdW1lbnQuZ2V0RWxlbWVudEJ5SWQoaWQpO2NvbnN0IGxhYmVscz17cm9ibG94X3JlbW90ZTonUmVtb3RlIC8gUm9ibG94JyxmcmVlZmlyZTonRnJlZSBGaXJlJyxmaXZlbV9pbnRlcm5hbDonSW50ZXJuYWwgRml2ZU0nLGZpdmVtX2V4dGVybmFsOidGaXZlTSBFeHRlcm5hbCBGcmVlJyxmaXZlbV9wYWlkOidGaXZlTSBQYWdvJyxmcmVlZmlyZV9leHRlcm5hbDonRnJlZSBGaXJlIEV4dGVybmFsJyxzcG9vZmVyX3JvYl9ydW46J1NQT09GRVIgUk9CIFJVTid9OwpmdW5jdGlvbiBmbGlwKG5leHQpe21vZGU9bmV4dDskKCdsb2dpblRhYicpLmNsYXNzTGlzdC50b2dnbGUoJ2FjdGl2ZScsbW9kZT09PSdsb2dpbicpOyQoJ3JlZ2lzdGVyVGFiJykuY2xhc3NMaXN0LnRvZ2dsZSgnYWN0aXZlJyxtb2RlPT09J3JlZ2lzdGVyJyk7JCgna2V5V3JhcCcpLmNsYXNzTGlzdC50b2dnbGUoJ2hpZGRlbicsbW9kZT09PSdsb2dpbicpOyQoJ2tleScpLnJlcXVpcmVkPW1vZGU9PT0ncmVnaXN0ZXInOyQoJ3N1Ym1pdCcpLnRleHRDb250ZW50PW1vZGU9PT0nbG9naW4nPydFbnRyYXInOidDYWRhc3RyYXIgZSBhdGl2YXIga2V5JzskKCdwYXNzd29yZCcpLmF1dG9jb21wbGV0ZT1tb2RlPT09J2xvZ2luJz8nY3VycmVudC1wYXNzd29yZCc6J25ldy1wYXNzd29yZCc7JCgnbWVzc2FnZScpLnRleHRDb250ZW50PScnO30KJCgnbG9naW5UYWInKS5vbmNsaWNrPSgpPT5mbGlwKCdsb2dpbicpOyQoJ3JlZ2lzdGVyVGFiJykub25jbGljaz0oKT0+ZmxpcCgncmVnaXN0ZXInKTsKZmV0Y2goJy9hcGkvc2l0ZScpLnRoZW4ocj0+ci5qc29uKCkpLnRoZW4oZD0+e3Njb3BlPWQuc2NvcGU7JCgnaGVhZGluZycpLnRleHRDb250ZW50PSdDT0xMSU5TICcrKGxhYmVsc1tzY29wZV18fCdMaWNlbsOnYXMnKTtkb2N1bWVudC50aXRsZT0obGFiZWxzW3Njb3BlXXx8J0NvbGxpbnMnKSsnIHwgQ29sbGlucyc7JCgnc3VidGl0bGUnKS50ZXh0Q29udGVudD0nTG9naW4gZXhjbHVzaXZvIHBhcmEgJysobGFiZWxzW3Njb3BlXXx8c2NvcGUpKycuJzt9KS5jYXRjaCgoKT0+e30pOwokKCdhdXRoRm9ybScpLmFkZEV2ZW50TGlzdGVuZXIoJ3N1Ym1pdCcsYXN5bmMgZT0+e2UucHJldmVudERlZmF1bHQoKTskKCdzdWJtaXQnKS5kaXNhYmxlZD10cnVlO2NvbnN0IG1zZz0kKCdtZXNzYWdlJyk7bXNnLmNsYXNzTGlzdC5yZW1vdmUoJ2Vycm9yJyk7bXNnLnRleHRDb250ZW50PSdWZXJpZmljYW5kby4uLic7dHJ5e2lmKCF3aW5kb3cuY29sbGluc1NjcnlwdCl0aHJvdyBFcnJvcignUmVjYXJyZWd1ZSBhIHBhZ2luYSAoc2NyaXB0IGRlIHByb3RlY2FvIGF1c2VudGUpLicpO2NvbnN0IHVzZXJuYW1lPSQoJ3VzZXJuYW1lJykudmFsdWUscGFzc3dvcmQ9JCgncGFzc3dvcmQnKS52YWx1ZSxkZXZpY2U9JCgnZGV2aWNlJykudmFsdWU7bGV0IGRhdGE7aWYobW9kZT09PSdyZWdpc3Rlcicpe2NvbnN0IHNhbHQ9QXJyYXkuZnJvbShjcnlwdG8uZ2V0UmFuZG9tVmFsdWVzKG5ldyBVaW50OEFycmF5KDE2KSksYj0+Yi50b1N0cmluZygxNikucGFkU3RhcnQoMiwnMCcpKS5qb2luKCcnKTtjb25zdCBwcm9vZj1hd2FpdCB3aW5kb3cuY29sbGluc1NjcnlwdC5oZXgocGFzc3dvcmQsc2FsdCk7ZGF0YT17dXNlcm5hbWUscHJvb2Ysc2FsdCxkZXZpY2Usa2V5OiQoJ2tleScpLnZhbHVlfTt9ZWxzZXtjb25zdCBzcj1hd2FpdCBmZXRjaCgnL3YxL3NhbHQnLHttZXRob2Q6J1BPU1QnLGhlYWRlcnM6eydDb250ZW50LVR5cGUnOidhcHBsaWNhdGlvbi9qc29uJ30sYm9keTpKU09OLnN0cmluZ2lmeSh7dXNlcm5hbWV9KX0pO2NvbnN0IHNqPWF3YWl0IHNyLmpzb24oKTtpZighc3Iub2spdGhyb3cgRXJyb3Ioc2oubWVzc2FnZXx8c2ouZXJyb3J8fCdGYWxoYSBubyBzZXJ2aWRvcicpO2NvbnN0IHByb29mPWF3YWl0IHdpbmRvdy5jb2xsaW5zU2NyeXB0LmhleChwYXNzd29yZCxzai5zYWx0KTtkYXRhPXt1c2VybmFtZSxwcm9vZixkZXZpY2V9O31jb25zdCByPWF3YWl0IGZldGNoKCcvdjEvJysobW9kZT09PSdyZWdpc3Rlcic/J3JlZ2lzdGVyJzonbG9naW4nKSx7bWV0aG9kOidQT1NUJyxoZWFkZXJzOnsnQ29udGVudC1UeXBlJzonYXBwbGljYXRpb24vanNvbid9LGJvZHk6SlNPTi5zdHJpbmdpZnkoZGF0YSl9KTtjb25zdCByZXN1bHQ9YXdhaXQgci5qc29uKCk7aWYoIXIub2spdGhyb3cgRXJyb3IocmVzdWx0Lm1lc3NhZ2V8fHJlc3VsdC5lcnJvcnx8J0ZhbGhhIG5vIHNlcnZpZG9yJyk7bXNnLnRleHRDb250ZW50PW1vZGU9PT0ncmVnaXN0ZXInPydLZXkgYXRpdmFkYS4gQSB2YWxpZGFkZSBjb21lw6dvdSBhZ29yYS4gRmHDp2EgbG9naW4uJzonQWNlc3NvIGF1dG9yaXphZG8uIFZhbGlkYWRlIGF0w6kgJytuZXcgRGF0ZShyZXN1bHQuZXhwaXJlc0F0KS50b0xvY2FsZVN0cmluZygncHQtQlInKTtpZihtb2RlPT09J3JlZ2lzdGVyJylmbGlwKCdsb2dpbicpO31jYXRjaChlcnIpe21zZy50ZXh0Q29udGVudD1lcnIubWVzc2FnZTttc2cuY2xhc3NMaXN0LmFkZCgnZXJyb3InKTt9ZmluYWxseXskKCdzdWJtaXQnKS5kaXNhYmxlZD1mYWxzZTt9fSk7ZmxpcCgnbG9naW4nKTt9KSgpOwo=", "styles.css": "Kntib3gtc2l6aW5nOmJvcmRlci1ib3h9Ym9keXttYXJnaW46MDttaW4taGVpZ2h0OjEwMHZoO2JhY2tncm91bmQ6cmFkaWFsLWdyYWRpZW50KGNpcmNsZSBhdCAxNSUgMTAlLCMyMzMzNGQsdHJhbnNwYXJlbnQgNDIlKSwjMDkwZTE3O2NvbG9yOiNlZGYyZjg7Zm9udDoxNXB4LzEuNSBJbnRlcixzeXN0ZW0tdWksc2Fucy1zZXJpZn0uc2hlbGx7bWluLWhlaWdodDoxMDB2aDtkaXNwbGF5OmdyaWQ7cGxhY2UtaXRlbXM6Y2VudGVyO3BhZGRpbmc6MjBweH0ucGFuZWx7d2lkdGg6bWluKDQ3MHB4LDEwMCUpO3BhZGRpbmc6MzZweDtiYWNrZ3JvdW5kOiMxMjFhMjg7Ym9yZGVyOjFweCBzb2xpZCAjMmEzNzRhO2JvcmRlci1yYWRpdXM6MThweDtib3gtc2hhZG93OjAgMjhweCA5MHB4ICMwMDA5fS5iYWRnZXtjb2xvcjojYzhhYjcyO2ZvbnQtc2l6ZToxMXB4O2xldHRlci1zcGFjaW5nOi4yZW07Zm9udC13ZWlnaHQ6OTAwfWgxe2ZvbnQtc2l6ZTozNHB4O21hcmdpbjoxNHB4IDAgM3B4fXAsc21hbGx7Y29sb3I6Izk0YTNiOH1zbWFsbHtmb250LXNpemU6MTFweDtkaXNwbGF5OmJsb2NrO21hcmdpbi10b3A6MThweH0uc3dpdGNoe2Rpc3BsYXk6ZmxleDtnYXA6OHB4O21hcmdpbjoyNHB4IDB9LnN3aXRjaCBidXR0b257ZmxleDoxO3BhZGRpbmc6MTJweDtiYWNrZ3JvdW5kOiMwYjEyMjE7Y29sb3I6IzljYWJjMTtib3JkZXI6MXB4IHNvbGlkICMzMDQwNTc7Ym9yZGVyLXJhZGl1czo5cHg7Y3Vyc29yOnBvaW50ZXJ9LnN3aXRjaCBidXR0b24uYWN0aXZle2JhY2tncm91bmQ6I2M4YWI3Mjtib3JkZXItY29sb3I6I2M4YWI3Mjtjb2xvcjojMTQxYTIwO2ZvbnQtd2VpZ2h0OjgwMH1mb3Jte2Rpc3BsYXk6Z3JpZDtnYXA6MTZweH1sYWJlbHtkaXNwbGF5OmdyaWQ7Z2FwOjdweDtmb250LXdlaWdodDo3MDA7Zm9udC1zaXplOjEycHh9aW5wdXR7cGFkZGluZzoxM3B4IDEycHg7YmFja2dyb3VuZDojMGExMzIxO2NvbG9yOiNmZmY7Ym9yZGVyOjFweCBzb2xpZCAjMzU0NTVjO2JvcmRlci1yYWRpdXM6OXB4O2ZvbnQ6aW5oZXJpdH1pbnB1dDpmb2N1c3tvdXRsaW5lOjFweCBzb2xpZCAjYzhhYjcyfS5zdWJtaXR7cGFkZGluZzoxNHB4O2JhY2tncm91bmQ6I2M4YWI3Mjtjb2xvcjojMTcxNzE5O2JvcmRlcjowO2JvcmRlci1yYWRpdXM6OXB4O2ZvbnQtd2VpZ2h0OjgwMDtjdXJzb3I6cG9pbnRlcjttYXJnaW4tdG9wOjZweH0uaGlkZGVue2Rpc3BsYXk6bm9uZX0jbWVzc2FnZXttYXJnaW4tdG9wOjE2cHg7bWluLWhlaWdodDoyNnB4O2NvbG9yOiM5YWUzZDY7b3ZlcmZsb3ctd3JhcDphbnl3aGVyZX0jbWVzc2FnZS5lcnJvcntjb2xvcjojZjZhMGE4fQo=", "scrypt.js": "Ly8gc2NyeXB0LmpzIC0gc2NyeXB0IE49MTYzODQgcj04IHA9MSBka0xlbj02NCBjb21wYXTDrXZlbCBjb20gTm9kZSBjcnlwdG8uc2NyeXB0U3luYy4KLy8gVXNhZG8gbm8gbmF2ZWdhZG9yIChzaXRlIGUgcGFpbmVsKSBwYXJhIGRlcml2YXIgbyBwcm9vZjsgbyBzZXJ2aWRvciBudW5jYSByb2RhIHNjcnlwdC4KKCgpID0+IHsKICBjb25zdCBlbmMgPSBuZXcgVGV4dEVuY29kZXIoKTsKICBmdW5jdGlvbiBzYWxzYTIwOENvcmUod29yZHMpIHsKICAgIGNvbnN0IHggPSBuZXcgVWludDMyQXJyYXkod29yZHMpOwogICAgY29uc3Qgcm90ID0gKHYsIG4pID0+ICh2IDw8IG4pIHwgKHYgPj4+ICgzMiAtIG4pKTsKICAgIGZvciAobGV0IGkgPSA4OyBpID4gMDsgaSAtPSAyKSB7CiAgICAgIHhbNF0gXj0gcm90KCh4WzBdICsgeFsxMl0pIHwgMCwgNyk7IHhbOF0gXj0gcm90KCh4WzRdICsgeFswXSkgfCAwLCA5KTsgeFsxMl0gXj0gcm90KCh4WzhdICsgeFs0XSkgfCAwLCAxMyk7IHhbMF0gXj0gcm90KCh4WzEyXSArIHhbOF0pIHwgMCwgMTgpOwogICAgICB4WzldIF49IHJvdCgoeFs1XSArIHhbMV0pIHwgMCwgNyk7IHhbMTNdIF49IHJvdCgoeFs5XSArIHhbNV0pIHwgMCwgOSk7IHhbMV0gXj0gcm90KCh4WzEzXSArIHhbOV0pIHwgMCwgMTMpOyB4WzVdIF49IHJvdCgoeFsxXSArIHhbMTNdKSB8IDAsIDE4KTsKICAgICAgeFsxNF0gXj0gcm90KCh4WzEwXSArIHhbNl0pIHwgMCwgNyk7IHhbMl0gXj0gcm90KCh4WzE0XSArIHhbMTBdKSB8IDAsIDkpOyB4WzZdIF49IHJvdCgoeFsyXSArIHhbMTRdKSB8IDAsIDEzKTsgeFsxMF0gXj0gcm90KCh4WzZdICsgeFsyXSkgfCAwLCAxOCk7CiAgICAgIHhbM10gXj0gcm90KCh4WzE1XSArIHhbMTFdKSB8IDAsIDcpOyB4WzddIF49IHJvdCgoeFszXSArIHhbMTVdKSB8IDAsIDkpOyB4WzExXSBePSByb3QoKHhbN10gKyB4WzNdKSB8IDAsIDEzKTsgeFsxNV0gXj0gcm90KCh4WzExXSArIHhbN10pIHwgMCwgMTgpOwogICAgICB4WzFdIF49IHJvdCgoeFswXSArIHhbM10pIHwgMCwgNyk7IHhbMl0gXj0gcm90KCh4WzFdICsgeFswXSkgfCAwLCA5KTsgeFszXSBePSByb3QoKHhbMl0gKyB4WzFdKSB8IDAsIDEzKTsgeFswXSBePSByb3QoKHhbM10gKyB4WzJdKSB8IDAsIDE4KTsKICAgICAgeFs2XSBePSByb3QoKHhbNV0gKyB4WzRdKSB8IDAsIDcpOyB4WzddIF49IHJvdCgoeFs2XSArIHhbNV0pIHwgMCwgOSk7IHhbNF0gXj0gcm90KCh4WzddICsgeFs2XSkgfCAwLCAxMyk7IHhbNV0gXj0gcm90KCh4WzRdICsgeFs3XSkgfCAwLCAxOCk7CiAgICAgIHhbMTFdIF49IHJvdCgoeFsxMF0gKyB4WzldKSB8IDAsIDcpOyB4WzhdIF49IHJvdCgoeFsxMV0gKyB4WzEwXSkgfCAwLCA5KTsgeFs5XSBePSByb3QoKHhbOF0gKyB4WzExXSkgfCAwLCAxMyk7IHhbMTBdIF49IHJvdCgoeFs5XSArIHhbOF0pIHwgMCwgMTgpOwogICAgICB4WzEyXSBePSByb3QoKHhbMTVdICsgeFsxNF0pIHwgMCwgNyk7IHhbMTNdIF49IHJvdCgoeFsxMl0gKyB4WzE1XSkgfCAwLCA5KTsgeFsxNF0gXj0gcm90KCh4WzEzXSArIHhbMTJdKSB8IDAsIDEzKTsgeFsxNV0gXj0gcm90KCh4WzE0XSArIHhbMTNdKSB8IDAsIDE4KTsKICAgIH0KICAgIGZvciAobGV0IGkgPSAwOyBpIDwgMTY7IGkrKykgd29yZHNbaV0gPSAod29yZHNbaV0gKyB4W2ldKSA+Pj4gMDsKICB9CiAgZnVuY3Rpb24gYmxvY2tNaXgoQiwgciwgWCwgWSwgdG1wKSB7CiAgICBjb25zdCBibG9ja3MgPSAyICogcjsKICAgIGZvciAobGV0IGogPSAwOyBqIDwgMTY7IGorKykgWFtqXSA9IEJbKGJsb2NrcyAtIDEpICogMTYgKyBqXTsKICAgIGZvciAobGV0IGkgPSAwOyBpIDwgYmxvY2tzOyBpKyspIHsKICAgICAgZm9yIChsZXQgaiA9IDA7IGogPCAxNjsgaisrKSB0bXBbal0gPSBCW2kgKiAxNiArIGpdIF4gWFtqXTsKICAgICAgc2Fsc2EyMDhDb3JlKHRtcCk7CiAgICAgIFguc2V0KHRtcCk7CiAgICAgIGNvbnN0IGRlc3QgPSAoaSAlIDIgPT09IDAgPyBpIC8gMiA6IHIgKyAoaSAtIDEpIC8gMikgKiAxNjsKICAgICAgWS5zZXQodG1wLCBkZXN0KTsKICAgIH0KICAgIEIuc2V0KFkpOwogIH0KICBhc3luYyBmdW5jdGlvbiBwYmtkZjJTaGEyNTYocGFzc3dvcmRCeXRlcywgc2FsdEJ5dGVzLCBpdGVyYXRpb25zLCBka0xlbikgewogICAgY29uc3Qga2V5ID0gYXdhaXQgY3J5cHRvLnN1YnRsZS5pbXBvcnRLZXkoJ3JhdycsIHBhc3N3b3JkQnl0ZXMsICdQQktERjInLCBmYWxzZSwgWydkZXJpdmVCaXRzJ10pOwogICAgY29uc3QgYml0cyA9IGF3YWl0IGNyeXB0by5zdWJ0bGUuZGVyaXZlQml0cyh7IG5hbWU6ICdQQktERjInLCBzYWx0OiBzYWx0Qnl0ZXMsIGl0ZXJhdGlvbnMsIGhhc2g6ICdTSEEtMjU2JyB9LCBrZXksIGRrTGVuICogOCk7CiAgICByZXR1cm4gbmV3IFVpbnQ4QXJyYXkoYml0cyk7CiAgfQogIGFzeW5jIGZ1bmN0aW9uIHNjcnlwdEJ5dGVzKHBhc3N3b3JkU3RyLCBzYWx0Qnl0ZXMsIE4sIHIsIHAsIGRrTGVuKSB7CiAgICBjb25zdCBwdyA9IGVuYy5lbmNvZGUocGFzc3dvcmRTdHIpOwogICAgY29uc3QgQmJ5dGVzID0gYXdhaXQgcGJrZGYyU2hhMjU2KHB3LCBzYWx0Qnl0ZXMsIDEsIHAgKiAxMjggKiByKTsKICAgIGNvbnN0IGJsb2NrV29yZHMgPSAzMiAqIHI7CiAgICBjb25zdCBCID0gbmV3IFVpbnQzMkFycmF5KEJieXRlcy5sZW5ndGggLyA0KTsKICAgIHsgY29uc3QgZHYgPSBuZXcgRGF0YVZpZXcoQmJ5dGVzLmJ1ZmZlciwgQmJ5dGVzLmJ5dGVPZmZzZXQsIEJieXRlcy5ieXRlTGVuZ3RoKTsgZm9yIChsZXQgaSA9IDA7IGkgPCBCLmxlbmd0aDsgaSsrKSBCW2ldID0gZHYuZ2V0VWludDMyKGkgKiA0LCB0cnVlKTsgfQogICAgY29uc3QgViA9IG5ldyBVaW50MzJBcnJheShOICogYmxvY2tXb3Jkcyk7CiAgICBjb25zdCBYID0gbmV3IFVpbnQzMkFycmF5KDE2KTsKICAgIGNvbnN0IFkgPSBuZXcgVWludDMyQXJyYXkoYmxvY2tXb3Jkcyk7CiAgICBjb25zdCB0bXAgPSBuZXcgVWludDMyQXJyYXkoMTYpOwogICAgZm9yIChsZXQgcGkgPSAwOyBwaSA8IHA7IHBpKyspIHsKICAgICAgY29uc3QgY2h1bmsgPSBCLnN1YmFycmF5KHBpICogYmxvY2tXb3JkcywgKHBpICsgMSkgKiBibG9ja1dvcmRzKTsKICAgICAgZm9yIChsZXQgaSA9IDA7IGkgPCBOOyBpKyspIHsKICAgICAgICBWLnNldChjaHVuaywgaSAqIGJsb2NrV29yZHMpOwogICAgICAgIGJsb2NrTWl4KGNodW5rLCByLCBYLCBZLCB0bXApOwogICAgICB9CiAgICAgIGZvciAobGV0IGkgPSAwOyBpIDwgTjsgaSsrKSB7CiAgICAgICAgY29uc3QgaiA9IChjaHVua1tibG9ja1dvcmRzIC0gMTZdICUgTikgPj4+IDA7CiAgICAgICAgZm9yIChsZXQgayA9IDA7IGsgPCBibG9ja1dvcmRzOyBrKyspIGNodW5rW2tdIF49IFZbaiAqIGJsb2NrV29yZHMgKyBrXTsKICAgICAgICBibG9ja01peChjaHVuaywgciwgWCwgWSwgdG1wKTsKICAgICAgfQogICAgfQogICAgY29uc3Qgb3V0Qnl0ZXMgPSBuZXcgVWludDhBcnJheShCLmxlbmd0aCAqIDQpOwogICAgeyBjb25zdCBkdiA9IG5ldyBEYXRhVmlldyhvdXRCeXRlcy5idWZmZXIpOyBmb3IgKGxldCBpID0gMDsgaSA8IEIubGVuZ3RoOyBpKyspIGR2LnNldFVpbnQzMihpICogNCwgQltpXSwgdHJ1ZSk7IH0KICAgIHJldHVybiBwYmtkZjJTaGEyNTYocHcsIG91dEJ5dGVzLCAxLCBka0xlbik7CiAgfQogIGFzeW5jIGZ1bmN0aW9uIGhleChwYXNzd29yZCwgc2FsdCkgewogICAgY29uc3Qgb3V0ID0gYXdhaXQgc2NyeXB0Qnl0ZXMoU3RyaW5nKHBhc3N3b3JkKSwgZW5jLmVuY29kZShTdHJpbmcoc2FsdCkpLCAxNjM4NCwgOCwgMSwgNjQpOwogICAgcmV0dXJuIEFycmF5LmZyb20ob3V0LCBiID0+IGIudG9TdHJpbmcoMTYpLnBhZFN0YXJ0KDIsICcwJykpLmpvaW4oJycpOwogIH0KICB3aW5kb3cuY29sbGluc1NjcnlwdCA9IHsgaGV4IH07Cn0pKCk7Cg=="};
+const FILES = new Map([["/admin","admin.html"],["/admin.html","admin.html"],["/admin.js","admin.js"],["/admin.css","admin.css"],["/","index.html"],["/index.html","index.html"],["/app.js","app.js"],["/styles.css","styles.css"],["/scrypt.js","scrypt.js"]]);
 
 
 const enc = new TextEncoder();
@@ -16,81 +16,25 @@ async function sha256hex(data) { return bytesToHex(await sha256bytes(data)); }
 function secureEqualStr(a, b) { const x = enc.encode(String(a || '')), y = enc.encode(String(b || '')); if (x.length !== y.length || x.length === 0) return false; let d = 0; for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i]; return d === 0; }
 function normalizeKey(s) { const v = String(s || '').trim().toUpperCase(); return /^COLL-[A-F0-9]{24,32}$/.test(v) ? v : null; }
 
-// ---- scrypt pure JS (compat Node crypto.scryptSync defaults N=16384,r=8,p=1) ----
-function salsa208Core(words) {
-  const x = new Uint32Array(words);
-  const rot = (v, n) => (v << n) | (v >>> (32 - n));
-  for (let i = 8; i > 0; i -= 2) {
-    x[4] ^= rot((x[0] + x[12]) | 0, 7); x[8] ^= rot((x[4] + x[0]) | 0, 9); x[12] ^= rot((x[8] + x[4]) | 0, 13); x[0] ^= rot((x[12] + x[8]) | 0, 18);
-    x[9] ^= rot((x[5] + x[1]) | 0, 7); x[13] ^= rot((x[9] + x[5]) | 0, 9); x[1] ^= rot((x[13] + x[9]) | 0, 13); x[5] ^= rot((x[1] + x[13]) | 0, 18);
-    x[14] ^= rot((x[10] + x[6]) | 0, 7); x[2] ^= rot((x[14] + x[10]) | 0, 9); x[6] ^= rot((x[2] + x[14]) | 0, 13); x[10] ^= rot((x[6] + x[2]) | 0, 18);
-    x[3] ^= rot((x[15] + x[11]) | 0, 7); x[7] ^= rot((x[3] + x[15]) | 0, 9); x[11] ^= rot((x[7] + x[3]) | 0, 13); x[15] ^= rot((x[11] + x[7]) | 0, 18);
-    x[1] ^= rot((x[0] + x[3]) | 0, 7); x[2] ^= rot((x[1] + x[0]) | 0, 9); x[3] ^= rot((x[2] + x[1]) | 0, 13); x[0] ^= rot((x[3] + x[2]) | 0, 18);
-    x[6] ^= rot((x[5] + x[4]) | 0, 7); x[7] ^= rot((x[6] + x[5]) | 0, 9); x[4] ^= rot((x[7] + x[6]) | 0, 13); x[5] ^= rot((x[4] + x[7]) | 0, 18);
-    x[11] ^= rot((x[10] + x[9]) | 0, 7); x[8] ^= rot((x[11] + x[10]) | 0, 9); x[9] ^= rot((x[8] + x[11]) | 0, 13); x[10] ^= rot((x[9] + x[8]) | 0, 18);
-    x[12] ^= rot((x[15] + x[14]) | 0, 7); x[13] ^= rot((x[12] + x[15]) | 0, 9); x[14] ^= rot((x[13] + x[12]) | 0, 13); x[15] ^= rot((x[14] + x[13]) | 0, 18);
-  }
-  for (let i = 0; i < 16; i++) words[i] = (words[i] + x[i]) >>> 0;
-}
-function blockMixFast(B, r, X, Y, tmp) {
-  const blocks = 2 * r;
-  for (let j = 0; j < 16; j++) X[j] = B[(blocks - 1) * 16 + j];
-  for (let i = 0; i < blocks; i++) {
-    for (let j = 0; j < 16; j++) tmp[j] = B[i * 16 + j] ^ X[j];
-    salsa208Core(tmp);
-    X.set(tmp);
-    const dest = (i % 2 === 0 ? i / 2 : r + (i - 1) / 2) * 16;
-    Y.set(tmp, dest);
-  }
-  B.set(Y);
-}
-async function pbkdf2Sha256(passwordBytes, saltBytes, iterations, dkLen) {
-  const key = await crypto.subtle.importKey('raw', passwordBytes, 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' }, key, dkLen * 8);
-  return new Uint8Array(bits);
-}
-async function scryptBytes(passwordStr, saltBytes, N, r, p, dkLen) {
-  const pw = enc.encode(passwordStr);
-  const Bbytes = await pbkdf2Sha256(pw, saltBytes, 1, p * 128 * r);
-  const blockWords = 32 * r;
-  const B = new Uint32Array(Bbytes.length / 4);
-  { const dv = new DataView(Bbytes.buffer, Bbytes.byteOffset, Bbytes.byteLength); for (let i = 0; i < B.length; i++) B[i] = dv.getUint32(i * 4, true); }
-  const V = new Uint32Array(N * blockWords);
-  const X = new Uint32Array(16);
-  const Y = new Uint32Array(blockWords);
-  const tmp = new Uint32Array(16);
-  for (let pi = 0; pi < p; pi++) {
-    const chunk = B.subarray(pi * blockWords, (pi + 1) * blockWords);
-    for (let i = 0; i < N; i++) {
-      V.set(chunk, i * blockWords);
-      blockMixFast(chunk, r, X, Y, tmp);
-    }
-    for (let i = 0; i < N; i++) {
-      const j = (chunk[blockWords - 16] % N) >>> 0;
-      for (let k = 0; k < blockWords; k++) chunk[k] ^= V[j * blockWords + k];
-      blockMixFast(chunk, r, X, Y, tmp);
-    }
-  }
-  const outBytes = new Uint8Array(B.length * 4);
-  { const dv = new DataView(outBytes.buffer); for (let i = 0; i < B.length; i++) dv.setUint32(i * 4, B[i], true); }
-  return pbkdf2Sha256(pw, outBytes, 1, dkLen);
-}
-export async function digestPassword(password, saltHex) {
-  if (typeof password !== 'string' || password.length < 1 || password.length > 128 || password.includes('\0')) throw new Error('PASSWORD_LENGTH');
-  const salt = saltHex || bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-  const hash = await scryptBytes(password, enc.encode(salt), 16384, 8, 1, 64);
-  return 'scrypt$' + salt + '$' + bytesToHex(hash);
-}
-export async function verifyPassword(candidate, stored) {
+async function sha256HexStr(s) { return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))); }
+// stored: 'p2$<salt>$<sha256(proof)>' | legado 'scrypt$<salt>$<scryptHex>'
+// proof = scrypt(senha, salt) em hex, computado no CLIENTE (servidor nunca roda scrypt).
+async function verifyProof(proof, stored) {
   const parts = String(stored || '').split('$');
-  if (parts.length !== 3 || parts[0] !== 'scrypt' || !/^[a-f0-9]{32}$/.test(parts[1]) || !/^[a-f0-9]{128}$/.test(parts[2])) return false;
-  if (typeof candidate !== 'string' || candidate.length < 1 || candidate.length > 128 || candidate.includes('\0')) return false;
-  const x = await scryptBytes(candidate, enc.encode(parts[1]), 16384, 8, 1, 64);
-  const y = hexToBytes(parts[2]);
-  let d = 0; for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
-  return d === 0;
+  if (parts.length === 3 && parts[0] === 'p2' && /^[a-f0-9]{32}$/.test(parts[1]) && /^[a-f0-9]{64}$/.test(parts[2])) {
+    const h = await sha256HexStr(String(proof || ''));
+    return { ok: secureEqualStr(h, parts[2]), migrateTo: null };
+  }
+  if (parts.length === 3 && parts[0] === 'scrypt' && /^[a-f0-9]{32}$/.test(parts[1]) && /^[a-f0-9]{128}$/.test(parts[2])) {
+    const ok = secureEqualStr(String(proof || ''), parts[2]);
+    return { ok, migrateTo: ok ? 'p2$' + parts[1] + '$' + await sha256HexStr(parts[2]) : null };
+  }
+  return { ok: false, migrateTo: null };
 }
-
+export async function digestPassword(proof, saltHex) {
+  const salt = saltHex || bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  return 'p2$' + salt + '$' + await sha256HexStr(String(proof || ''));
+}
 // ---- token (HMAC-SHA256, formato identico ao Node) ----
 async function hmacB64url(secret, dataStr) {
   const key = await crypto.subtle.importKey('raw', enc.encode(String(secret)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -125,11 +69,14 @@ async function validateIdentity(input, needKey = false) {
   const { username, password, device, key } = input || {};
   const user = typeof username === 'string' ? username.trim().toLowerCase() : '';
   if (!user || user.length > 64 || /[\u0000-\u001f\u007f]/u.test(user)) throw new Error('INVALID_USERNAME');
-  if (typeof password !== 'string' || password.length < 1 || password.length > 128 || password.includes('\0')) throw new Error('INVALID_PASSWORD');
+  const proof = typeof input.proof === 'string' ? input.proof : '';
+  if (!/^[a-f0-9]{128}$/.test(proof)) throw new Error('INVALID_PROOF');
+  const salt = typeof input.salt === 'string' ? input.salt : '';
+  if (needKey && !/^[a-f0-9]{32}$/.test(salt)) throw new Error('INVALID_SALT');
   const hwid = String(device || '');
   if (!/^[a-zA-Z0-9._:=-]{8,256}$/.test(hwid)) throw new Error('INVALID_DEVICE');
   if (needKey && !normalizeKey(key)) throw new Error('INVALID_KEY');
-  return { username: user, password, hwidHash: await sha256hex(hwid), key: needKey ? normalizeKey(key) : undefined };
+  return { username: user, proof, salt, hwidHash: await sha256hex(hwid), key: needKey ? normalizeKey(key) : undefined };
 }
 async function registerFn(env, product, input) {
   let u; try { u = await validateIdentity(input, true); } catch (e) { throw new Failure(400, e.message, 'Verifique usuário, senha (1 a 128 caracteres), dispositivo e key.'); }
@@ -140,13 +87,15 @@ async function registerFn(env, product, input) {
   if (keyRow.revoked_at) throw new Failure(403, 'KEY_REVOKED', 'Esta key está bloqueada. Fale com o suporte.');
   if (keyRow.activated_at) {
     const existing = await DB.prepare('SELECT id, password_hash FROM accounts WHERE product = ? AND key_id = ? AND username = ?').bind(product, keyRow.id, u.username).first();
-    if (!existing || !(await verifyPassword(u.password, existing.password_hash)))
+    const vpExist = existing ? await verifyProof(u.proof, existing.password_hash) : { ok: false, migrateTo: null };
+    if (vpExist.migrateTo) await DB.prepare('UPDATE accounts SET password_hash = ? WHERE id = ?').bind(vpExist.migrateTo, existing.id).run();
+    if (!existing || !vpExist.ok)
       throw new Failure(409, 'KEY_ALREADY_ACTIVATED', 'Esta key já foi ativada. Use o usuário e a senha originais da conta vinculada; a key não pode ser cadastrada em outra conta.');
     return await loginFn(env, product, input);
   }
   const used = await DB.prepare('SELECT 1 AS x FROM accounts WHERE product = ? AND username = ?').bind(product, u.username).first();
   if (used) throw new Failure(409, 'USERNAME_USED', 'Nome de usuário indisponível.');
-  const pwHash = await digestPassword(u.password);
+  const pwHash = await digestPassword(u.proof, u.salt);
   const now = new Date();
   const expires = new Date(now.getTime() + 0); // placeholder replaced below using key duration
   const keyFull = await DB.prepare('SELECT duration_seconds FROM keys WHERE id = ?').bind(keyRow.id).first();
@@ -164,7 +113,9 @@ async function loginFn(env, product, input) {
   let u; try { u = await validateIdentity(input, false); } catch (e) { throw new Failure(400, e.message, 'Dados inválidos.'); }
   const DB = env.DB;
   const r = await DB.prepare('SELECT a.id,a.password_hash,a.hwid_hash,a.blocked_hwid_hash,a.session_generation,k.id AS key_id,k.revoked_at,k.expires_at FROM accounts a JOIN keys k ON k.id = a.key_id AND k.product = a.product WHERE a.product = ? AND a.username = ? LIMIT 1').bind(product, u.username).first();
-  if (!r || !(await verifyPassword(u.password, r.password_hash))) throw new Failure(401, 'INVALID_CREDENTIALS', 'Usuário ou senha inválidos.');
+  const vp = r ? await verifyProof(u.proof, r.password_hash) : { ok: false, migrateTo: null };
+  if (!r || !vp.ok) throw new Failure(401, 'INVALID_CREDENTIALS', 'Usuário ou senha inválidos.');
+  if (vp.migrateTo) await DB.prepare('UPDATE accounts SET password_hash = ? WHERE id = ?').bind(vp.migrateTo, r.id).run();
   if (r.revoked_at) throw new Failure(403, 'REVOKED', 'Licença bloqueada.');
   const expMs = parseDbDate(r.expires_at);
   if (!r.expires_at || !Number.isFinite(expMs) || expMs <= Date.now()) throw new Failure(403, 'EXPIRED', 'Key vencida.');
@@ -185,7 +136,9 @@ async function loginFn(env, product, input) {
 async function requestDeviceResetFn(env, product, input) {
   let u; try { u = await validateIdentity(input, false); } catch { throw new Failure(400, 'INVALID_IDENTITY', 'Dados de login ou dispositivo inválidos.'); }
   const q = await env.DB.prepare('SELECT a.id,a.password_hash,a.hwid_hash,k.revoked_at,k.expires_at FROM accounts a JOIN keys k ON k.id = a.key_id AND k.product = a.product WHERE a.product = ? AND a.username = ? LIMIT 1').bind(product, u.username).first();
-  if (!q || !(await verifyPassword(u.password, q.password_hash))) throw new Failure(401, 'INVALID_CREDENTIALS', 'Usuário ou senha inválidos.');
+  const vpQ = q ? await verifyProof(u.proof, q.password_hash) : { ok: false, migrateTo: null };
+  if (!q || !vpQ.ok) throw new Failure(401, 'INVALID_CREDENTIALS', 'Usuário ou senha inválidos.');
+  if (vpQ.migrateTo) await env.DB.prepare('UPDATE accounts SET password_hash = ? WHERE id = ?').bind(vpQ.migrateTo, q.id).run();
   if (q.revoked_at || !q.expires_at || parseDbDate(q.expires_at) <= Date.now()) throw new Failure(403, 'LICENSE_INACTIVE', 'Licença bloqueada ou vencida.');
   if (q.hwid_hash && q.hwid_hash !== u.hwidHash) {
     const pend = await env.DB.prepare("SELECT 1 AS x FROM reset_requests WHERE account_id = ? AND state = 'pending' LIMIT 1").bind(q.id).first();
@@ -402,6 +355,17 @@ const authHandler = {
         if (st.status !== 'active') return jsonResp(200, { ok: true, status: st.status, product: scope, signedPayload, signatureAlgorithm: 'ECDSA-P256-SHA256', signatureFormat: 'ieee-p1363', signature });
         const stub = env.BANBUS.get(env.BANBUS.idFromName(scope));
         return stub.fetch('https://banbus/connect', { method: 'POST', headers: { 'x-aid': String(st.payloadBase.aid), 'x-kid': String(st.payloadBase.keyId) } });
+      }
+      if (request.method === 'POST' && pathname === '/v1/salt') {
+        throttle(ip + ':/v1/salt', 20);
+        const b = await readJson(request);
+        const uname = typeof b.username === 'string' ? b.username.trim().toLowerCase() : '';
+        if (!uname || uname.length > 64) throw new Failure(400, 'INVALID_USERNAME');
+        const row = await env.DB.prepare('SELECT password_hash FROM accounts WHERE product = ? AND username = ?').bind(scope, uname).first();
+        let salt = '';
+        if (row) { const parts = String(row.password_hash).split('$'); salt = parts.length === 3 ? parts[1] : ''; }
+        if (!/^[a-f0-9]{32}$/.test(salt)) salt = (await sha256hex('salt:' + scope + ':' + uname)).slice(0, 32);
+        return jsonResp(200, { ok: true, salt });
       }
       if (request.method === 'POST' && pathname === '/v2/license-state') {
         throttle(ip + ':/v2/license-state', 30);
