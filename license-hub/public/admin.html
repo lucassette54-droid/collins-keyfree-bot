@@ -118,7 +118,43 @@
    </section>
    <section class="view" id="view-lots" aria-labelledby="lots-title">
     <div class="page-head"><div><span class="section-kicker">CONTROLE DE VALIDADES / HISTÓRICO DE GERAÇÃO</span><h1 id="lots-title">Lotes e <span class="gradient-text">validades.</span></h1><p>Todas as pilhas de keys organizadas por produto e prazo: diário, semanal, mensal, trimestral, anual e personalizado. Veja quando cada lote foi criado e o vencimento das keys ativadas.</p></div><button class="btn btn-primary" type="button" id="lots-generate"><svg><use href="#i-plus"/></svg> Gerar lote</button></div>
-    <div class="lots-summary" id="lots-summary" aria-live="polite"></div>
+    <div class="lots-summary" id="lots-summary" aria-live="polite"><div class="panel product-copy"><h3>Texto do produto — copiar tudo</h3><textarea id="product-copy-text" readonly rows="18">COLLINS SPOOFER — ROB RUN
+Remove o ban do ROB RUN com apenas 1 clique. Sem reiniciar o PC. Sem bugar o Windows.
+
+Tomou ban? Clicou, trocou a identidade da máquina, voltou a jogar. 1 clique e você já está dentro — sem tela azul, sem corromper o Windows, sem reiniciar nada.
+
+Spoofer 100% focado no que funciona. Nada de ferramenta genérica com mil funções inúteis: cada módulo foi feito pra uma coisa — apagar seu HWID antigo e assumir uma identidade nova, limpa e coerente. E o melhor: preço baixo, pra caber no bolso de quem só quer voltar a jogar.
+
+COMO É FÁCIL
+1. Abra o loader e faça login com sua key.
+2. Clique em SPOOFAR — 1 clique.
+3. Entre no ROB RUN como se fosse uma máquina nova.
+
+Sem formatar. Sem esperar reboot. Sem quebrar o Windows no processo.
+
+NÃO BUGA O SEU WINDOWS
+- Driver em kernel carregado em memória (manual map), nada de driver solto no disco.
+- Não mexe nos arquivos do sistema: sua instalação continua íntegra.
+- Verificação de coerência antes de aplicar: todos os componentes da nova identidade batem entre si, como num PC de verdade.
+- Saiu do jogo? A máquina volta ao normal — nada de resíduo bugando seu Windows depois.
+
+O QUE ELE TROCA E LIMPA
+- Seriais de disco e volume
+- SMBIOS / placa-mãe / sistema
+- GPU e EDID do monitor
+- MAC e identificadores de rede
+- IDs do Windows, WMI e TPM
+- Registro e rastros com limpeza dedicada (sweeper)
+
+TAMBÉM FUNCIONA NO FIVEM
+Além do ROB RUN, o Collins tira o ban de algumas das principais cidades RP do FiveM — trocou o HWID, voltou pra cidade no mesmo clique.
+
+SISTEMA DE KEY DE VERDADE
+- Login com key validada por assinatura criptográfica.
+- Fica salvo no seu PC: abriu, já está logado — sem digitar senha toda vez.
+- Trocou de máquina? O suporte libera seu dispositivo pelo painel e você continua com a mesma key.
+
+1 CLIQUE. SEM REINICIAR. SEM BUGAR O WINDOWS. DE VOLTA AO JOGO — NO ROB RUN E NAS CIDADES DO FIVEM.</textarea><button class="btn btn-primary" id="copy-product-text" type="button">Copiar texto completo</button></div></div>
     <div class="panel lot-filters"><div class="filter-row"><label class="search-field"><svg><use href="#i-search"/></svg><input id="lots-search" type="search" autocomplete="off" placeholder="Buscar produto, nome ou identificação de lote..." aria-label="Buscar lotes"></label>
       <select id="lots-product" aria-label="Filtrar produto"><option value="all">Todos os sete produtos</option><option value="roblox_remote">Remote / Roblox</option><option value="freefire">Free Fire</option><option value="fivem_internal">Internal FiveM</option><option value="fivem_external">FiveM External Free</option><option value="fivem_paid">FiveM Pago</option><option value="freefire_external">Free Fire External</option><option value="spoofer_rob_run">SPOOFER ROB RUN</option></select>
       <select id="lots-duration" aria-label="Filtrar validade"><option value="all">Todos os prazos</option></select>
