@@ -32,25 +32,18 @@ function salsa208Core(words) {
   }
   for (let i = 0; i < 16; i++) words[i] = (words[i] + x[i]) >>> 0;
 }
-function blockMix(B, wordsPerBlock) {
-  const blocks = B.length / 16;
-  const out = new Uint32Array(B.length);
-  const X = new Uint32Array(B.subarray(B.length - 16));
-  const tmp = new Uint32Array(16);
-  const Y = [];
+function blockMixFast(B, r, X, Y, tmp) {
+  const blocks = 2 * r;
+  for (let j = 0; j < 16; j++) X[j] = B[(blocks - 1) * 16 + j];
   for (let i = 0; i < blocks; i++) {
-    for (let j = 0; j < 16; j++) tmp[j] = X[j] ^ B[i * 16 + j];
+    for (let j = 0; j < 16; j++) tmp[j] = B[i * 16 + j] ^ X[j];
     salsa208Core(tmp);
     X.set(tmp);
-    Y.push(new Uint32Array(tmp));
+    const dest = (i % 2 === 0 ? i / 2 : r + (i - 1) / 2) * 16;
+    Y.set(tmp, dest);
   }
-  let pos = 0;
-  for (let i = 0; i < blocks; i += 2) { out.set(Y[i], pos); pos += 16; }
-  for (let i = 1; i < blocks; i += 2) { out.set(Y[i], pos); pos += 16; }
-  return out;
+  B.set(Y);
 }
-function bytesToWordsLE(bytes) { const w = new Uint32Array(bytes.length / 4); const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); for (let i = 0; i < w.length; i++) w[i] = dv.getUint32(i * 4, true); return w; }
-function wordsToBytesLE(words) { const b = new Uint8Array(words.length * 4); const dv = new DataView(b.buffer); for (let i = 0; i < words.length; i++) dv.setUint32(i * 4, words[i], true); return b; }
 async function pbkdf2Sha256(passwordBytes, saltBytes, iterations, dkLen) {
   const key = await crypto.subtle.importKey('raw', passwordBytes, 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: saltBytes, iterations, hash: 'SHA-256' }, key, dkLen * 8);
@@ -58,23 +51,29 @@ async function pbkdf2Sha256(passwordBytes, saltBytes, iterations, dkLen) {
 }
 async function scryptBytes(passwordStr, saltBytes, N, r, p, dkLen) {
   const pw = enc.encode(passwordStr);
-  const B = bytesToWordsLE(await pbkdf2Sha256(pw, saltBytes, 1, p * 128 * r));
+  const Bbytes = await pbkdf2Sha256(pw, saltBytes, 1, p * 128 * r);
   const blockWords = 32 * r;
+  const B = new Uint32Array(Bbytes.length / 4);
+  { const dv = new DataView(Bbytes.buffer, Bbytes.byteOffset, Bbytes.byteLength); for (let i = 0; i < B.length; i++) B[i] = dv.getUint32(i * 4, true); }
+  const V = new Uint32Array(N * blockWords);
+  const X = new Uint32Array(16);
+  const Y = new Uint32Array(blockWords);
+  const tmp = new Uint32Array(16);
   for (let pi = 0; pi < p; pi++) {
-    const chunk = B.slice(pi * blockWords, (pi + 1) * blockWords);
-    const V = new Array(N);
-    let X = chunk;
-    for (let i = 0; i < N; i++) { V[i] = X; X = blockMix(X, blockWords); }
+    const chunk = B.subarray(pi * blockWords, (pi + 1) * blockWords);
     for (let i = 0; i < N; i++) {
-      const last = X.subarray(X.length - 16);
-      const j = (last[0] % N) >>> 0;
-      const T = new Uint32Array(X.length);
-      for (let k = 0; k < X.length; k++) T[k] = X[k] ^ V[j][k];
-      X = blockMix(T, blockWords);
+      V.set(chunk, i * blockWords);
+      blockMixFast(chunk, r, X, Y, tmp);
     }
-    B.set(X, pi * blockWords);
+    for (let i = 0; i < N; i++) {
+      const j = (chunk[blockWords - 16] % N) >>> 0;
+      for (let k = 0; k < blockWords; k++) chunk[k] ^= V[j * blockWords + k];
+      blockMixFast(chunk, r, X, Y, tmp);
+    }
   }
-  return pbkdf2Sha256(pw, wordsToBytesLE(B), 1, dkLen);
+  const outBytes = new Uint8Array(B.length * 4);
+  { const dv = new DataView(outBytes.buffer); for (let i = 0; i < B.length; i++) dv.setUint32(i * 4, B[i], true); }
+  return pbkdf2Sha256(pw, outBytes, 1, dkLen);
 }
 export async function digestPassword(password, saltHex) {
   if (typeof password !== 'string' || password.length < 1 || password.length > 128 || password.includes('\0')) throw new Error('PASSWORD_LENGTH');
