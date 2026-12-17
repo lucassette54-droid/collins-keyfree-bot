@@ -7,7 +7,8 @@ const P={
  fivem_internal:{name:'Internal FiveM',short:'Internal',letter:'I',css:'cyan',nav:'nav-internal',tab:'tab-internal-count',url:'https://collins-licenses-fivem-internal.onrender.com'},
  fivem_external:{name:'FiveM External Free',short:'FiveM Free',letter:'E',css:'pink',nav:'nav-external',tab:'tab-external-count',url:'https://collins-licenses-fivem-external.onrender.com'},
  fivem_paid:{name:'FiveM Pago',short:'FiveM Pago',letter:'P',css:'violet',nav:'nav-fivem-paid',tab:'tab-fivem-paid-count',url:'https://collins-licenses-fivem-paid.onrender.com'},
- freefire_external:{name:'Free Fire External',short:'FF External',letter:'X',css:'orange',nav:'nav-ff-external',tab:'tab-ff-external-count',url:'https://collins-licenses-freefire-external.onrender.com'}
+ freefire_external:{name:'Free Fire External',short:'FF External',letter:'X',css:'orange',nav:'nav-ff-external',tab:'tab-ff-external-count',url:'https://collins-licenses-freefire-external.onrender.com'},
+ spoofer_rob_run:{name:'SPOOFER ROB RUN',short:'ROB RUN',letter:'S',css:'gold',nav:'nav-spoofer-rob-run',tab:'tab-spoofer-rob-run-count',url:'https://collins-licenses-spoofer-rob-run.onrender.com'}
 };
 const productIds=Object.keys(P);
 const $state={ready:false,view:'overview',product:'all',keys:Object.fromEntries(productIds.map(p=>[p,[]])),accounts:[],resets:[],activity:[],stats:{groups:[],pending:0},selected:new Set(),page:1,perPage:14,resetStatus:'pending',detail:null,account:null,busy:false,lots:[],lotsHasMore:false,lotFocus:null,purgePreview:null,purgeBackupDone:false};
