@@ -279,7 +279,7 @@ async function licenseStateFn(env, product, input) {
   if (!Number.isSafeInteger(aid) || !Number.isSafeInteger(kid)) throw new Failure(401, 'INVALID_SESSION');
   const row = await DB.prepare('SELECT a.id AS aid, a.username, a.hwid_hash, a.session_generation, k.id AS key_id, k.revoked_at, k.expires_at FROM accounts a JOIN keys k ON k.id = a.key_id AND k.product = a.product WHERE a.id = ? AND a.key_id = ? AND a.product = ?').bind(aid, kid, product).first();
   const now = Date.now();
-  const base = { v: 1, type: 'license-state', product, keyId: kid, aid, gen, iat: new Date(now).toISOString(), challenge: input.challenge };
+  const base = { v: 1, type: 'license-state', product, keyId: kid, aid, gen, hwidHash: presentedHwid || null, iat: new Date(now).toISOString(), challenge: input.challenge };
   if (!row) return { status: 'relogin', payloadBase: base };
   const expMs = parseDbDate(row.expires_at);
   base.expiresAt = row.expires_at ? toISO(row.expires_at) : null;
