@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>Collins • Importar Backup (Cloudflare)</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{font:15px system-ui,-apple-system,Segoe UI,sans-serif;background:#090d1b;color:#eef0ff;margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}.panel{width:min(690px,100%);padding:30px;border:1px solid #37405b;border-radius:20px;background:#141b2e;box-shadow:0 20px 90px #0006}h1{margin:6px 0 12px;font-size:25px}p{line-height:1.6;color:#bcc4db}strong{color:#fff}.muted{font-size:13px}.note{border-left:3px solid #e5bb71;padding:10px 15px;background:#29251f;border-radius:8px;margin:16px 0}input[type=file]{display:block;width:100%;padding:14px;border:1px solid #54617e;border-radius:12px;margin:10px 0 20px;background:#0e1325;color:#e7e9fb}button{border:0;border-radius:11px;background:#dcb779;color:#1a1720;padding:12px 20px;font:700 14px system-ui;cursor:pointer}button[disabled]{opacity:.4;cursor:not-allowed}.secondary{background:#26324d;color:#eee;margin-right:8px}a{color:#dcb779}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9daf4;border:1px solid #3b4565;border-radius:8px;padding:12px}label{display:block;font-size:13px;margin:10px 0}#confirm-area{display:none;padding-top:12px}.counts{padding:12px;margin-top:12px;background:#0d1425;border-radius:9px}#result[data-error=true]{color:#ffb1a4}#result[data-error=false]{color:#b5e5b7}
+</style>
+<script src="/migration.js" defer></script>
+</head><body><main class="panel">
+<div class="muted">COLLINS CONTROL CENTER • CLOUDFLARE • AMBIENTE DE TESTES</div><h1>Importar keys do backup criptografado</h1>
+<p>Importação de uma cópia do PostgreSQL do Render para o banco D1. <strong>Não ativa o login do programa nem desliga o Render.</strong></p>
+<div class="note">Por segurança, a importação só é permitida no D1 vazio, com autorização de administrador, segredos configurados e confirmação explícita. Backups antigos com contas ativadas são bloqueados até preservar os estados de HWID e sessões.</div>
+<p class="muted">Primeiro faça login no <a href="/">painel Collins no Cloudflare</a>. No painel Collins antigo do Render, abra Ferramentas → Baixar backup completo (.enc). Não envie seus segredos para o chat ou para o GitHub.</p>
+<label for="file">Arquivo .enc do Render</label><input id="file" type="file" accept=".enc,application/json,application/octet-stream">
+<button class="secondary" id="preview" type="button">1. Conferir integridade e totais</button>
+<section id="preview-output" aria-live="polite"></section>
+<div id="confirm-area"><label><input id="confirm" type="checkbox"> Confirmo que estou copiando dados para o D1 de testes vazio e que tenho backup seguro do Render.</label><button id="commit" type="button">2. Importar cópia para o D1</button></div>
+<pre id="result" aria-live="polite"></pre>
+<p class="muted"><a href="/">Voltar ao Collins Control Center</a></p>
+</main></body></html>
